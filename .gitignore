@@ -28,6 +28,8 @@ stockfish.exe
 *.onnx
 *.onnx.json
 jarvis.py.backup
+icono.ico
+icono.png
 
 # GameHub — binarios pesados (RetroArch, emuladores, etc.)
 gamehub/scripts/retroarch/
