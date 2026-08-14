@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<!--
+gamehub/frontend/index.html
+============================
+Shell HTML de la interfaz de usuario de GameHub (SPA).
+
+Responsabilidad única:
+    Proveer la estructura base de la UI (carrusel, barra de navegación, overlays)
+    que pywebview carga al abrir la ventana de GameHub.
+    Todo el contenido dinámico (lista de juegos, metadatos) se carga via API REST.
+
+Componentes:
+    - Navbar superior
+    - Pantalla Inicio (Carrusel + Filas horizontales)
+    - Pantalla Biblioteca (Grid + Filtros)
+    - Pantalla Juego (Detalle individual)
+    - Overlays y Modales (Descarga, Bienvenida, Errores)
+-->
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GameHub</title>
+    <!-- Fuente Inter via Google Fonts CDN -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Diseño principal (vainilla CSS) -->
+    <link rel="stylesheet" href="/static/css/gamehub.css" />
+</head>
+<body>
+    <!-- Fondo dinámico (crossfade con el artwork del juego) -->
+    <div class="bg-dinamico" id="bg-dinamico">
+        <!-- Capas inyectadas por JS -->
+    </div>
+    <!-- Oscurecimiento fijo sobre el fondo -->
+    <div class="bg-overlay"></div>
+
+    <div id="app">
+        <!-- BANNER DE ERROR (Oculto por defecto) -->
+        <div id="banner-error" class="banner-error">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span id="banner-error-texto">Error de conexión.</span>
+        </div>
+
+        <!-- NAVBAR -->
+        <nav class="navbar">
+            <div class="navbar__logo">Game<span>Hub</span></div>
+            <button class="navbar__btn" data-nav="inicio">Inicio</button>
+            <button class="navbar__btn" data-nav="biblioteca">Biblioteca</button>
+            
+            <!-- Estado de Escaneo (Mini) -->
+            <div id="nav-escaneo-estado" class="escaneo-estado oculto">
+                <div class="escaneo-estado__dot"></div>
+                <span>Escaneando...</span>
+            </div>
+
+            <div class="navbar__busqueda">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="input-busqueda" placeholder="Buscar juego..." autocomplete="off" />
+            </div>
+        </nav>
+
+        <!-- CONTENEDOR DE PANTALLAS -->
+        <main id="pantallas">
+            <!-- PANTALLA BIENVENIDA (Biblioteca vacía) -->
+            <section id="pantalla-bienvenida" class="pantalla">
+                <div class="bienvenida">
+                    <div class="bienvenida__icono">🎮</div>
+                    <h1 class="bienvenida__titulo">Bienvenido a GameHub</h1>
+                    <p class="bienvenida__subtitulo">Tu biblioteca está vacía. Para empezar, necesitás escanear los juegos desde tus proveedores configurados.</p>
+                    <div class="bienvenida__acciones">
+                        <button id="btn-bienvenida-escanear" class="btn btn--primario btn--grande">
+                            Escanear ahora
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PANTALLA INICIO (Home) -->
+            <section id="pantalla-inicio" class="pantalla">
+                <!-- Carrusel Hero (inyectado por JS) -->
+                <div id="inicio-hero" class="hero-carousel"></div>
+                <!-- Filas horizontales (inyectado por JS) -->
+                <div id="inicio-filas"></div>
+            </section>
+
+            <!-- PANTALLA BIBLIOTECA (Grid) -->
+            <section id="pantalla-biblioteca" class="pantalla">
+                <div class="biblioteca">
+                    <div class="biblioteca__header">
+                        <h1 class="biblioteca__titulo">Biblioteca</h1>
+                        <button id="btn-bib-escanear" class="btn btn--secundario">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.13 15.57a9 9 0 1 0 3.1-10.2L2 8M2.5 22v-6h6M21.87 8.43a9 9 0 1 0-3.1 10.2L22 16"/></svg>
+                            Escanear
+                        </button>
+                    </div>
+                    <div class="biblioteca__filtros">
+                        <select id="filtro-consola" class="filtro-select">
+                            <option value="">Todas las consolas</option>
+                        </select>
+                        <select id="filtro-proveedor" class="filtro-select">
+                            <option value="">Todos los proveedores</option>
+                        </select>
+                        <button id="filtro-favorito" class="filtro-chip">Solo favoritos</button>
+                    </div>
+                    
+                    <div id="biblioteca-grid" class="biblioteca__grid">
+                        <!-- Grid inyectado por JS -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- PANTALLA JUEGO (Detalle individual) -->
+            <section id="pantalla-juego" class="pantalla">
+                <!-- Contenido inyectado por JS -->
+                <div id="juego-contenedor"></div>
+            </section>
+        </main>
+
+        <!-- OVERLAY: ACCIÓN (Iniciando / Descargando) -->
+        <div id="overlay-accion" class="overlay-accion">
+            <h2 id="overlay-accion-titulo" class="overlay-accion__titulo">Iniciando...</h2>
+            <p id="overlay-accion-sub" class="overlay-accion__subtitulo"></p>
+            
+            <div id="overlay-accion-progreso" class="barra-progreso oculto">
+                <div class="barra-progreso__track">
+                    <div id="overlay-accion-barra" class="barra-progreso__fill"></div>
+                </div>
+                <div class="barra-progreso__texto">
+                    <span id="overlay-accion-mb">0 MB / 0 MB</span>
+                    <span id="overlay-accion-pct">0%</span>
+                </div>
+            </div>
+            
+            <div id="overlay-accion-spinner" class="spinner"></div>
+        </div>
+
+        <!-- MODAL GENÉRICO -->
+        <div id="modal-base" class="modal-overlay">
+            <div class="modal">
+                <h3 id="modal-titulo" class="modal__titulo">Título</h3>
+                <div id="modal-cuerpo" class="modal__cuerpo">Mensaje...</div>
+                <div id="modal-acciones" class="modal__acciones">
+                    <!-- Botones inyectados dinámicamente -->
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Scripts en orden de dependencia -->
+    <script src="/static/js/api_client.js"></script>
+    <script src="/static/js/websocket.js"></script>
+    <script src="/static/js/carousel.js"></script>
+    <script src="/static/js/game_page.js"></script>
+    <script src="/static/js/library.js"></script>
+    <script src="/static/js/main.js"></script>
+</body>
+</html>

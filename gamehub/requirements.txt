@@ -1,0 +1,30 @@
+# gamehub/requirements.txt
+# ==========================
+# Dependencias de GameHub (Fase 2).
+# Instalar en el mismo entorno virtual que Jarvis o en uno dedicado:
+#   pip install -r gamehub/requirements.txt
+#
+# Nota: fastapi, uvicorn y sqlalchemy pueden ya estar instalados en el entorno
+# de Jarvis si se está usando el nuevo stack FastAPI+pywebview.
+
+# --- API y servidor ---
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0    # uvicorn con soporte para WebSocket (websockets/wsproto)
+
+# --- Base de datos ---
+sqlalchemy>=2.0.0
+
+# --- Google Drive (solo necesario si se configura un proveedor Drive) ---
+google-api-python-client>=2.120.0
+google-auth-oauthlib>=1.2.0
+google-auth-httplib2>=0.2.0
+
+# --- Utilidades ---
+pydantic>=2.0.0              # Ya incluido con fastapi, pero declarado explícitamente.
+
+# --- Fase siguiente (no instalar todavía) ---
+# alembic>=1.13.0            # Migraciones de DB (Fase siguiente)
+# httpx>=0.27.0              # Cliente HTTP para integration/jarvis_bridge.py (Fase siguiente)
+
+# --- Frontend nativo (Fase 6) ---
+pywebview>=4.4.0              # Ventana nativa del SO (WebView2 en Windows)

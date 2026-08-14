@@ -1,0 +1,47 @@
+# ============================================
+# SECRETOS Y CREDENCIALES — NUNCA SUBIR A GIT
+# ============================================
+.env
+credentials.json
+credentials.json.json
+token.json
+token_drive.json
+
+# ============================================
+# ARCHIVOS TEMPORALES DE JARVIS
+# ============================================
+jarvis_log.txt
+jarvis_historial.json
+jarvis_memory.json
+jarvis_calendar.json
+search_results.txt
+agent_screen.png
+jarvis_temp_voice.*
+jarvis_yt_temp/
+jarvis_conversiones_temp/
+
+# ============================================
+# BINARIOS Y MODELOS GRANDES
+# ============================================
+Jarvis.exe
+stockfish.exe
+*.onnx
+*.onnx.json
+jarvis.py.backup
+
+# GameHub — binarios pesados (RetroArch, emuladores, etc.)
+gamehub/scripts/retroarch/
+gamehub/scripts/emulators/
+gamehub/roms/
+
+# ============================================
+# PYTHON
+# ============================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/

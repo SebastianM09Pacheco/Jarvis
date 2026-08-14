@@ -1,0 +1,1 @@
+"""GameHub — módulo raíz."""

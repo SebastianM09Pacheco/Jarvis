@@ -1,0 +1,845 @@
+/*
+ * gamehub/frontend/static/css/gamehub.css
+ * ==========================================
+ * Design system completo de GameHub — estética Iron Man / borgogna.
+ *
+ * Paleta:
+ *   Fondo base:      #0a0a0c – #121214
+ *   Acento primario: #7a1f2b (borgogna)
+ *   Texto primario:  #f2f2f0
+ *   Texto secundario:#9a9a9e
+ *   Superficie:      rgba(255,255,255,0.04)
+ *
+ * Fuente: Inter (cargada desde Google Fonts en index.html)
+ */
+
+/* ============================================================
+   1. VARIABLES GLOBALES
+   ============================================================ */
+:root {
+  --fondo-base:            #0a0a0c;
+  --fondo-elevado:         #121214;
+  --fondo-card:            #1a1a1e;
+  --superficie:            rgba(255, 255, 255, 0.04);
+  --superficie-hover:      rgba(255, 255, 255, 0.08);
+
+  --acento-primario:       #7a1f2b;
+  --acento-primario-hover: #9a2a38;
+  --acento-primario-glow:  rgba(122, 31, 43, 0.35);
+  --acento-borde:          rgba(122, 31, 43, 0.6);
+
+  --texto-primario:        #f2f2f0;
+  --texto-secundario:      #9a9a9e;
+  --texto-muted:           #5a5a5e;
+
+  --borde:                 rgba(255, 255, 255, 0.08);
+  --borde-acento:          rgba(122, 31, 43, 0.4);
+
+  --radio-card:            12px;
+  --radio-btn:             8px;
+  --radio-badge:           20px;
+
+  --dur-rapido:            150ms;
+  --dur-normal:            280ms;
+  --dur-lento:             480ms;
+  --ease-out:              cubic-bezier(0.16, 1, 0.3, 1);
+
+  --blur-glass:            blur(20px);
+  --blur-fondo:            blur(30px);
+
+  --sombra-card:           0 4px 24px rgba(0, 0, 0, 0.5);
+  --sombra-acento:         0 4px 24px var(--acento-primario-glow);
+
+  --nav-alto:              60px;
+}
+
+/* ============================================================
+   2. RESET Y BASE
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--texto-primario);
+  background-color: var(--fondo-base);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; border: none; background: none; font: inherit; color: inherit; }
+img { display: block; max-width: 100%; }
+ul, ol { list-style: none; }
+input, select { font: inherit; color: inherit; background: none; border: none; outline: none; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+
+/* ============================================================
+   3. LAYOUT PRINCIPAL
+   ============================================================ */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Fondo dinámico con crossfade */
+.bg-dinamico {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.bg-dinamico__capa {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center top;
+  filter: var(--blur-fondo) brightness(0.18) saturate(0.7);
+  transition: opacity var(--dur-lento) var(--ease-out);
+  will-change: opacity;
+}
+
+.bg-dinamico__capa.activo  { opacity: 1; }
+.bg-dinamico__capa.inactivo { opacity: 0; }
+
+.bg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(10,10,12,0.5) 0%,
+    rgba(10,10,12,0.3) 40%,
+    rgba(10,10,12,0.85) 80%,
+    rgba(10,10,12,1)   100%
+  );
+  pointer-events: none;
+}
+
+#pantallas {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ============================================================
+   4. NAVBAR
+   ============================================================ */
+.navbar {
+  position: relative;
+  z-index: 10;
+  height: var(--nav-alto);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px;
+  background: rgba(10,10,12,0.7);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--borde);
+  flex-shrink: 0;
+}
+
+.navbar__logo {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-right: 16px;
+}
+
+.navbar__logo span { color: var(--acento-primario-hover); }
+
+.navbar__btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radio-btn);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--texto-secundario);
+  transition: color var(--dur-rapido), background var(--dur-rapido);
+}
+
+.navbar__btn:hover { color: var(--texto-primario); background: var(--superficie-hover); }
+.navbar__btn.activo { color: var(--acento-primario-hover); background: var(--superficie); }
+
+.navbar__busqueda {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-btn);
+  transition: border-color var(--dur-rapido);
+}
+
+.navbar__busqueda:focus-within { border-color: var(--borde-acento); }
+
+.navbar__busqueda input {
+  width: 180px;
+  font-size: 13px;
+}
+
+.navbar__busqueda input::placeholder { color: var(--texto-muted); }
+
+/* ============================================================
+   5. TRANSICIONES ENTRE PANTALLAS
+   ============================================================ */
+.pantalla {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-normal) var(--ease-out);
+}
+
+.pantalla.visible { opacity: 1; pointer-events: all; }
+
+/* ============================================================
+   6. HERO CAROUSEL
+   ============================================================ */
+.hero-carousel {
+  position: relative;
+  width: 100%;
+  height: clamp(320px, 48vh, 500px);
+  overflow: hidden;
+}
+
+.hero-carousel__track {
+  display: flex;
+  height: 100%;
+  transition: transform var(--dur-lento) var(--ease-out);
+}
+
+.hero-carousel__item {
+  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 48px 36px;
+  position: relative;
+}
+
+.hero-carousel__item::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    rgba(10,10,12,0.88) 0%,
+    rgba(10,10,12,0.3) 55%,
+    transparent 100%
+  );
+}
+
+.hero-carousel__portada {
+  width: clamp(100px, 10vw, 160px);
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: var(--radio-card);
+  box-shadow: var(--sombra-card);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.hero-carousel__info {
+  margin-left: 28px;
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+}
+
+.hero-carousel__consola {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--acento-primario-hover);
+  margin-bottom: 6px;
+}
+
+.hero-carousel__nombre {
+  font-size: clamp(26px, 3.5vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin-bottom: 10px;
+}
+
+.hero-carousel__meta {
+  font-size: 13px;
+  color: var(--texto-secundario);
+  margin-bottom: 18px;
+  display: flex;
+  gap: 12px;
+}
+
+.hero-carousel__acciones { display: flex; gap: 10px; }
+
+.hero-carousel__dots {
+  position: absolute;
+  bottom: 14px;
+  right: 48px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.hero-carousel__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255,255,255,0.25);
+  transition: width var(--dur-normal), background var(--dur-normal);
+  cursor: pointer;
+}
+
+.hero-carousel__dot.activo {
+  width: 20px;
+  background: var(--acento-primario-hover);
+}
+
+/* ============================================================
+   7. FILAS HORIZONTALES
+   ============================================================ */
+.seccion { padding: 0 24px 4px; }
+
+.seccion__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 24px;
+  margin-bottom: 14px;
+}
+
+.seccion__titulo { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+
+.seccion__ver-todo {
+  font-size: 12px;
+  color: var(--texto-muted);
+  transition: color var(--dur-rapido);
+  cursor: pointer;
+}
+.seccion__ver-todo:hover { color: var(--texto-primario); }
+
+.fila-juegos {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 8px;
+  scrollbar-width: none;
+}
+.fila-juegos::-webkit-scrollbar { display: none; }
+
+/* ============================================================
+   8. CARDS DE JUEGO
+   ============================================================ */
+.card-juego {
+  flex-shrink: 0;
+  width: clamp(110px, 9vw, 148px);
+  scroll-snap-align: start;
+  cursor: pointer;
+  position: relative;
+}
+
+.card-juego__portada {
+  width: 100%;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: var(--radio-card);
+  background: var(--fondo-card);
+  transition: transform var(--dur-normal) var(--ease-out),
+              box-shadow var(--dur-normal) var(--ease-out);
+  will-change: transform;
+}
+
+.card-juego:hover .card-juego__portada {
+  transform: scale(1.06) translateY(-4px);
+  box-shadow: var(--sombra-card), 0 12px 40px rgba(0,0,0,0.6);
+}
+
+.card-juego__nombre {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--texto-secundario);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--dur-rapido);
+}
+
+.card-juego:hover .card-juego__nombre { color: var(--texto-primario); }
+
+.card-juego__badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  backdrop-filter: blur(8px);
+}
+
+.badge-jugando  { background: rgba(34,197,94,0.2);  color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
+.badge-error    { background: rgba(239,68,68,0.2);   color: #f87171; border: 1px solid rgba(248,113,113,0.3); }
+.badge-descargando { background: rgba(250,204,21,0.2); color: #fbbf24; border: 1px solid rgba(251,191,36,0.3); }
+
+.card-juego.rom-no-encontrada .card-juego__portada { opacity: 0.4; filter: grayscale(60%); }
+
+/* Placeholder sin portada */
+.portada-placeholder {
+  width: 100%;
+  aspect-ratio: 2/3;
+  border-radius: var(--radio-card);
+  background: linear-gradient(135deg, var(--fondo-card) 0%, #1e1e22 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--texto-muted);
+  border: 1px solid var(--borde);
+  font-size: 11px;
+  text-align: center;
+  padding: 0 8px;
+}
+
+/* ============================================================
+   9. BOTONES
+   ============================================================ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radio-btn);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background var(--dur-rapido), transform var(--dur-rapido), box-shadow var(--dur-rapido);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn:active { transform: scale(0.97); }
+
+.btn--primario { background: var(--acento-primario); color: var(--texto-primario); box-shadow: var(--sombra-acento); }
+.btn--primario:hover { background: var(--acento-primario-hover); box-shadow: 0 6px 28px var(--acento-primario-glow); }
+
+.btn--secundario { background: var(--superficie); border: 1px solid var(--borde); }
+.btn--secundario:hover { background: var(--superficie-hover); border-color: rgba(255,255,255,0.14); }
+
+.btn--icono {
+  width: 40px; height: 40px; padding: 0;
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-btn);
+  color: var(--texto-secundario);
+  transition: color var(--dur-rapido), background var(--dur-rapido), border-color var(--dur-rapido);
+}
+.btn--icono:hover { background: var(--superficie-hover); color: var(--texto-primario); }
+.btn--icono.activo { color: #e53935; border-color: rgba(229,57,53,0.4); }
+
+.btn--grande { height: 48px; padding: 0 28px; font-size: 15px; }
+
+/* ============================================================
+   10. PÁGINA DE DETALLE
+   ============================================================ */
+.juego-detalle {
+  min-height: 100%;
+  padding: 32px 48px 64px;
+}
+
+.juego-detalle__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--texto-muted);
+  margin-bottom: 32px;
+  cursor: pointer;
+  transition: color var(--dur-rapido);
+}
+.juego-detalle__back:hover { color: var(--texto-primario); }
+
+.juego-detalle__layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 40px;
+  align-items: start;
+}
+
+.juego-detalle__portada {
+  width: 220px;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+}
+
+.juego-detalle__consola {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--acento-primario-hover);
+  margin-bottom: 8px;
+}
+
+.juego-detalle__nombre {
+  font-size: clamp(30px, 3.5vw, 50px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  margin-bottom: 12px;
+}
+
+.juego-detalle__tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.tag {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  color: var(--texto-secundario);
+  display: inline-flex;
+  align-items: center;
+}
+
+.juego-detalle__descripcion {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--texto-secundario);
+  max-width: 580px;
+  margin-bottom: 24px;
+}
+
+.juego-detalle__descripcion.truncada {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.juego-detalle__ver-mas {
+  font-size: 13px;
+  color: var(--acento-primario-hover);
+  cursor: pointer;
+  display: inline-block;
+  margin-top: 4px;
+}
+
+.juego-detalle__stats {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 28px;
+  padding: 16px 20px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-card);
+  width: fit-content;
+}
+
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat__valor { font-size: 18px; font-weight: 700; }
+.stat__label { font-size: 11px; color: var(--texto-muted); text-transform: uppercase; letter-spacing: 0.08em; }
+
+.juego-detalle__acciones { display: flex; gap: 10px; align-items: center; }
+
+/* ============================================================
+   11. OVERLAY DE ACCIÓN (iniciar / descarga)
+   ============================================================ */
+.overlay-accion {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(10,10,12,0.85);
+  backdrop-filter: var(--blur-glass);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-normal) var(--ease-out);
+}
+
+.overlay-accion.visible { opacity: 1; pointer-events: all; }
+.overlay-accion__titulo { font-size: 20px; font-weight: 700; }
+.overlay-accion__subtitulo { font-size: 14px; color: var(--texto-secundario); }
+
+.barra-progreso { width: 340px; }
+
+.barra-progreso__track {
+  height: 4px;
+  background: var(--superficie);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.barra-progreso__fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--acento-primario), var(--acento-primario-hover));
+  border-radius: 2px;
+  transition: width 400ms var(--ease-out);
+  width: 0%;
+}
+
+.barra-progreso__texto {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--texto-muted);
+}
+
+@keyframes girar { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.spinner {
+  width: 36px; height: 36px;
+  border: 3px solid var(--borde);
+  border-top-color: var(--acento-primario-hover);
+  border-radius: 50%;
+  animation: girar 0.8s linear infinite;
+}
+
+/* ============================================================
+   12. BIBLIOTECA GRID
+   ============================================================ */
+.biblioteca { padding: 28px 24px 64px; }
+
+.biblioteca__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.biblioteca__titulo { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; flex: 1; }
+
+.biblioteca__filtros {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  align-items: center;
+}
+
+.filtro-select {
+  height: 34px;
+  padding: 0 12px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-btn);
+  color: var(--texto-primario);
+  font-size: 13px;
+  cursor: pointer;
+  appearance: none;
+  transition: border-color var(--dur-rapido);
+}
+.filtro-select:hover, .filtro-select:focus { border-color: var(--borde-acento); }
+
+/* Select option background fix para Chromium */
+.filtro-select option { background: var(--fondo-elevado); }
+
+.filtro-chip {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radio-badge);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  color: var(--texto-secundario);
+  cursor: pointer;
+  transition: all var(--dur-rapido);
+}
+.filtro-chip.activo { background: var(--acento-primario); border-color: var(--acento-primario); color: var(--texto-primario); }
+
+.biblioteca__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 16px 12px;
+}
+
+/* ============================================================
+   13. SKELETON / LOADING
+   ============================================================ */
+@keyframes shimmer {
+  0%   { background-position: -600px 0; }
+  100% { background-position: 600px 0; }
+}
+
+.skeleton {
+  border-radius: var(--radio-card);
+  background: linear-gradient(
+    90deg,
+    var(--fondo-card) 0%,
+    rgba(255,255,255,0.05) 50%,
+    var(--fondo-card) 100%
+  );
+  background-size: 1200px 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.skeleton-card   { width: 100%; aspect-ratio: 2/3; border-radius: var(--radio-card); }
+.skeleton-texto  { height: 12px; border-radius: 6px; margin-top: 8px; width: 70%; }
+
+/* ============================================================
+   14. MODAL
+   ============================================================ */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(10,10,12,0.7);
+  backdrop-filter: var(--blur-glass);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-normal) var(--ease-out);
+}
+.modal-overlay.visible { opacity: 1; pointer-events: all; }
+
+.modal {
+  width: min(480px, 90vw);
+  background: var(--fondo-elevado);
+  border: 1px solid var(--borde);
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 32px 80px rgba(0,0,0,0.8);
+  transform: scale(0.95) translateY(8px);
+  transition: transform var(--dur-normal) var(--ease-out);
+}
+.modal-overlay.visible .modal { transform: scale(1) translateY(0); }
+
+.modal__titulo  { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+.modal__cuerpo  { font-size: 14px; color: var(--texto-secundario); line-height: 1.6; margin-bottom: 24px; }
+.modal__acciones { display: flex; gap: 10px; justify-content: flex-end; }
+
+/* ============================================================
+   15. BIENVENIDA
+   ============================================================ */
+.bienvenida {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: calc(100vh - var(--nav-alto));
+  text-align: center;
+  padding: 48px 24px;
+  gap: 16px;
+}
+
+.bienvenida__icono    { font-size: 64px; margin-bottom: 8px; }
+.bienvenida__titulo   { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+.bienvenida__subtitulo { font-size: 16px; color: var(--texto-secundario); max-width: 400px; line-height: 1.6; }
+.bienvenida__acciones { display: flex; gap: 12px; margin-top: 8px; }
+
+/* ============================================================
+   16. BANNER DE ERROR
+   ============================================================ */
+.banner-error {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-150%);
+  z-index: 100;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #ef4444;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  backdrop-filter: blur(8px);
+  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+  opacity: 0;
+  pointer-events: none;
+}
+.banner-error.visible { 
+  transform: translateX(-50%) translateY(0); 
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ============================================================
+   17. ESTADO ESCANEO
+   ============================================================ */
+.escaneo-estado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--texto-secundario);
+  height: 34px;
+  padding: 0 14px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-badge);
+}
+
+.escaneo-estado__dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--texto-muted);
+  flex-shrink: 0;
+}
+
+.escaneo-estado__dot.activo {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74,222,128,0.5);
+  animation: pulsar 1.2s ease-in-out infinite;
+}
+
+@keyframes pulsar {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.7; }
+}
+
+/* ============================================================
+   18. UTILIDADES
+   ============================================================ */
+.oculto { display: none !important; }
+.truncar-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.truncar-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.separador { height: 1px; background: var(--borde); margin: 8px 0; }
