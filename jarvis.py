@@ -48,6 +48,14 @@ except ImportError:
     GAMEHUB_DISPONIBLE = False
     print("[Aviso]: gamehub no está disponible. Los comandos de GameHub no funcionarán.")
 # --- FIN NUEVO (Fase 5) ---
+# --- NUEVO: Modo Profesor ---
+try:
+    from modo_profesor.ui_pizarra import abrir_modo_profesor
+    MODO_PROFESOR_DISPONIBLE = True
+except ImportError:
+    MODO_PROFESOR_DISPONIBLE = False
+    print("[Aviso]: modo_profesor no disponible. Comandos del Modo Profesor desactivados.")
+# --- FIN NUEVO: Modo Profesor ---
 
 # Dependencias para control de volumen en Windows
 from ctypes import cast, POINTER
@@ -1666,6 +1674,40 @@ def subir_a_github(mensaje_commit=None):
 # ==========================================
 # 4. PROCESAMIENTO DE COMANDOS
 # ==========================================
+def _extraer_tema_profesor(text):
+    """Extrae el tema de estudio eliminando disparadores de voz."""
+    disparadores = [
+        r"(?:explicame|explícame)\s+(?:el|la|los|las|sobre|acerca de)?\s*",
+        r"(?:que|qué) (?:es|son)\s+",
+        r"(?:quiero aprender|hablame|háblame) (?:sobre|de|acerca de)?\s*",
+        r"(?:enseniate|enséñame|enseñame) (?:sobre|acerca de)?\s*",
+        r"(?:explica el tema|modo profesor|modo estudio|abre el modo profesor)\s*",
+    ]
+    resultado = text.lower()
+    for patron in disparadores:
+        resultado = re.sub(patron, '', resultado, flags=re.IGNORECASE)
+    resultado = re.sub(
+        r"\s*(basico|avanzado|intermedio|simple|tecnico|como si tuviera \d+ anos?)\s*$",
+        '', resultado, flags=re.IGNORECASE
+    ).strip()
+    return resultado if resultado else text.strip()
+
+
+def _extraer_nivel_profesor(text):
+    """Detecta el nivel de explicacion. Devuelve texto libre o 'intermedio'."""
+    t = text.lower()
+    m = re.search(r'como si tuviera (\d+) a', t)
+    if m:
+        return f'como si tuviera {m.group(1)} anos'
+    if any(p in t for p in ['muy facil', 'super simple', 'para ninos']):
+        return 'muy basico'
+    if any(p in t for p in ['basico', 'simple', 'sencillo', 'facil']):
+        return 'basico'
+    if any(p in t for p in ['avanzado', 'tecnico', 'experto', 'profundo']):
+        return 'avanzado'
+    return 'intermedio'
+
+
 def process_command(text):
     """Analiza la frase para identificar comandos locales. Si no detecta nada particular, usa la IA."""
     text_lower = text.lower()
@@ -1761,6 +1803,25 @@ def process_command(text):
         threading.Thread(target=subir_a_github, args=(mensaje_custom,), daemon=True).start()
         return
     # --- FIN GITHUB ---
+
+    # --- MODO PROFESOR ---
+    frases_profesor = [
+        "modo profesor", "modo estudio",
+        "explicame", "explícame",
+        "que es ", "qué es ",
+        "quiero aprender",
+        "enseñame", "enséñame",
+        "explica el tema",
+        "abre el modo profesor",
+        "hablame de", "háblame de",
+    ]
+    if MODO_PROFESOR_DISPONIBLE and any(f in text_lower for f in frases_profesor):
+        tema  = _extraer_tema_profesor(text)
+        nivel = _extraer_nivel_profesor(text)
+        root.after(0, lambda: abrir_modo_profesor(tema, nivel))
+        return
+    # --- FIN MODO PROFESOR ---
+
 
     frases_spotify = [
         "modo spotify", "reproductor spotify", "abrir spotify", "spotify",
