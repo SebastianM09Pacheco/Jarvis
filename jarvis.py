@@ -160,6 +160,7 @@ alarma_sonando = False
 chat_history = []
 speak_queue = queue.Queue()
 stop_speaking_flag = False
+_ui_queue = queue.Queue()  # Cola thread-safe para actualizar la UI desde hilos secundarios
 
 CHAT_HISTORY_FILE = "jarvis_historial.json"
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "jarvisNotification-seba")
@@ -299,7 +300,10 @@ def speaker_thread_func():
         stop_speaking_flag = False
         try:
             is_speaking = True
-            if 'set_indicator' in globals(): set_indicator("speaking")
+            try:
+                if 'set_indicator' in globals(): set_indicator("speaking")
+            except Exception:
+                pass
 
             if PIPER_DISPONIBLE:
                 _piper_hablar(text)
@@ -323,7 +327,10 @@ def speaker_thread_func():
             print(f"[Error de Voz TTS]: {e}")
         finally:
             is_speaking = False
-            if 'set_indicator' in globals(): set_indicator("idle" if is_listening_active else "off")
+            try:
+                if 'set_indicator' in globals(): set_indicator("idle" if is_listening_active else "off")
+            except Exception:
+                pass
             speak_queue.task_done()
 
 threading.Thread(target=speaker_thread_func, daemon=True).start()
@@ -2462,6 +2469,21 @@ root.overrideredirect(True)
 root.wm_attributes("-transparentcolor", COLOR_TRANS) 
 root.wm_attributes("-topmost", True) 
 
+def _process_ui_queue():
+    """Consume _ui_queue desde el hilo principal de Tkinter de forma thread-safe.
+    Los hilos secundarios (speaker_thread, etc.) ponen callbacks en _ui_queue;
+    esta función los ejecuta en el hilo correcto cada 50ms.
+    """
+    try:
+        while not _ui_queue.empty():
+            fn = _ui_queue.get_nowait()
+            fn()
+    except Exception:
+        pass
+    root.after(50, _process_ui_queue)
+
+root.after(50, _process_ui_queue)
+
 canvas = tk.Canvas(root, width=350, height=350, bg=COLOR_TRANS, highlightthickness=0)
 canvas.pack(pady=(10, 0))
 
@@ -2580,23 +2602,29 @@ def set_indicator(state):
     current_state = state
     if 'root' not in globals() or 'canvas' not in globals(): return
     def update_ui():
-
-        if state == "off": 
-            canvas.itemconfig(status_circle, fill="#111111", outline="#333333")
-            lbl_status.configure(text="SISTEMA APAGADO", fg="#555555")
-        elif state == "idle": 
-            canvas.itemconfig(status_circle, fill="#001122", outline="#0055ff")
-            lbl_status.configure(text="MODO ESPERA", fg="#0055ff")
-        elif state == "listening": 
-            canvas.itemconfig(status_circle, fill="#002233", outline="#00e5ff")
-            lbl_status.configure(text="ESCUCHANDO...", fg="#00e5ff")
-        elif state == "processing": 
-            canvas.itemconfig(status_circle, fill="#330011", outline="#ff0055")
-            lbl_status.configure(text="PROCESANDO...", fg="#ff0055")
-        elif state == "speaking": 
-            canvas.itemconfig(status_circle, fill="#003344", outline="#00ffcc")
-            lbl_status.configure(text="RESPONDIENDO", fg="#00ffcc")
-    root.after(0, update_ui)
+        try:
+            if state == "off":
+                canvas.itemconfig(status_circle, fill="#111111", outline="#333333")
+                lbl_status.configure(text="SISTEMA APAGADO", fg="#555555")
+            elif state == "idle":
+                canvas.itemconfig(status_circle, fill="#001122", outline="#0055ff")
+                lbl_status.configure(text="MODO ESPERA", fg="#0055ff")
+            elif state == "listening":
+                canvas.itemconfig(status_circle, fill="#002233", outline="#00e5ff")
+                lbl_status.configure(text="ESCUCHANDO...", fg="#00e5ff")
+            elif state == "processing":
+                canvas.itemconfig(status_circle, fill="#330011", outline="#ff0055")
+                lbl_status.configure(text="PROCESANDO...", fg="#ff0055")
+            elif state == "speaking":
+                canvas.itemconfig(status_circle, fill="#003344", outline="#00ffcc")
+                lbl_status.configure(text="RESPONDIENDO", fg="#00ffcc")
+        except Exception:
+            pass
+    # Ponemos update_ui en la cola de UI thread-safe para que el hilo principal
+    # la ejecute. _ui_queue es consumida por _process_ui_queue() que corre en el
+    # hilo principal via root.after(). Esto evita el RuntimeError de tkinter
+    # cuando set_indicator se llama desde un hilo secundario (p.ej. speaker_thread).
+    _ui_queue.put(update_ui)
 
 def toggle_mic():
     global is_listening_active

@@ -18,14 +18,14 @@ Adapta TODO tu lenguaje (vocabulario, ejemplos, analogías) a ese nivel. Si el n
 REGLA ABSOLUTA: Responde ÚNICAMENTE con un objeto JSON válido. Sin texto antes ni después. Sin markdown fences (no uses ```json ni ```). Solo el JSON puro.
 
 La estructura EXACTA que debes devolver es:
-{
+{{
   "definicion": "Explicación corta del tema en 2 a 4 frases máximo. Lenguaje natural, como si lo dijeras en voz alta. NUNCA superes las 4 frases.",
   "hay_contenido_adicional": true,
   "subtemas": [
-    {"id": "subtema_1", "titulo": "Nombre del subtema", "resumen": "Una sola frase descriptiva"}
+    {{"id": "subtema_1", "titulo": "Nombre del subtema", "resumen": "Una sola frase descriptiva"}}
   ],
   "contenido_pizarra": "Desarrollo completo en markdown. Puedes usar **negrita**, listas con -, encabezados con ##, ejemplos, etc."
-}
+}}
 
 REGLAS adicionales:
 - "definicion" SIEMPRE entre 2 y 4 frases. Es lo que se leerá en voz alta, debe sonar natural.
@@ -63,7 +63,7 @@ def _llamar_backend(messages: list) -> str:
     try:
         if "gemini-" in modelo:
             completion = _j.llamar_gemini_nativo(
-                modelo, messages, temperature=0.2, max_tokens=2048
+                modelo, messages, temperature=0.2, max_tokens=4096
             )
         elif any(p in modelo for p in ("openai/", "anthropic/", "google/")):
             from openai import OpenAI  # noqa: PLC0415
@@ -73,7 +73,7 @@ def _llamar_backend(messages: list) -> str:
                 model=modelo,
                 messages=messages,
                 temperature=0.2,
-                max_tokens=2048,
+                max_tokens=4096,
             )
         else:
             from groq import Groq  # noqa: PLC0415
@@ -82,7 +82,7 @@ def _llamar_backend(messages: list) -> str:
                 model=modelo,
                 messages=messages,
                 temperature=0.2,
-                max_tokens=2048,
+                max_tokens=4096,
             )
 
         return completion.choices[0].message.content or ""

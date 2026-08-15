@@ -160,6 +160,7 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
         "sesion": sesion,
         "procesando": False,
         "subtemas_actuales": [],   # lista de dicts {id, titulo, resumen}
+        "pendiente": None,         # resultado LLM pendiente de procesar en el hilo principal
     }
 
     # ── Header ───────────────────────────────────────────────────────────────
@@ -415,12 +416,20 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
         def _on_enter(e, f=frame_card):
             f.configure(bg=_C["btn_hov"])
             for w in f.winfo_children():
-                w.configure(bg=_C["btn_hov"])
+                try:
+                    # pyrefly: ignore [unexpected-keyword]
+                    w.configure(bg=_C["btn_hov"])
+                except tk.TclError:
+                    pass
 
         def _on_leave(e, f=frame_card):
             f.configure(bg=_C["azul_osc"])
             for w in f.winfo_children():
-                w.configure(bg=_C["azul_osc"])
+                try:
+                    # pyrefly: ignore [unexpected-keyword]
+                    w.configure(bg=_C["azul_osc"])
+                except tk.TclError:
+                    pass
 
         def _on_click(e, s=sub):
             _enviar_pregunta(s.get("titulo", ""), subtema_id=s.get("id"))
@@ -453,21 +462,44 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
             _renderizar_tarjetas(subtemas)
 
     def _tts_profesor(texto: str) -> None:
-        """Encola el texto en el motor TTS de Jarvis SIN tocar chat_history global.
-        Llama directamente a speak_queue para no contaminar el historial general.
+        """Encola texto en el motor TTS de Jarvis desde el hilo PRINCIPAL.
+        No toca chat_history global. Siempre llamar desde el main thread.
         """
         try:
             import jarvis as _j  # lazy import
-            # Limpiar markdown para lectura en voz alta
-            clean = re.sub(r"[*#_`~\[\]]", "", texto)
-            clean = clean.strip()
+            clean = re.sub(r"[*#_`~\[\]]", "", texto).strip()
             if clean:
                 _j.speak_queue.put(clean)
         except Exception as e:
             print(f"[Profesor TTS] Error al encolar voz: {e}")
 
+    def _on_profesor_respuesta(event=None) -> None:
+        """Manejador del evento <<ProfesorRespuesta>> — siempre corre en el hilo principal.
+        Lee el resultado pendiente, actualiza la UI y dispara el TTS diferido.
+        """
+        pendiente = estado.get("pendiente")
+        if pendiente is None:
+            return
+        estado["pendiente"] = None
+
+        resultado, encabezado, texto_tts = pendiente
+        _actualizar_ui_con_respuesta(resultado, encabezado)
+
+        # Diferir el TTS 50ms para que este handler termine de ejecutarse
+        # antes de que speaker_thread llame root.after() desde su hilo.
+        # Si se llama directamente, root.after() falla porque el main thread
+        # aún está adentro de este event handler (no en el mainloop idle).
+        if texto_tts:
+            win.after(50, lambda t=texto_tts: _tts_profesor(t))
+
+    # Vincular el evento thread-safe al widget de la ventana
+    win.bind("<<ProfesorRespuesta>>", _on_profesor_respuesta)
+
     def _hilo_pedir_explicacion(pregunta: str, subtema_id: str | None, encabezado: str) -> None:
-        """Hilo secundario: llama al LLM, guarda en historial, dispara TTS y actualiza UI."""
+        """Hilo secundario: llama al LLM y guarda en historial.
+        Usa event_generate (thread-safe) para devolver control al hilo principal,
+        que se encarga de la UI y el TTS — evita race condition con Tcl.
+        """
         sesion_actual = estado["sesion"]
 
         resultado = pedir_explicacion(sesion_actual, pregunta, subtema_id)
@@ -476,17 +508,18 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
         agregar_mensaje(sesion_actual, "usuario", pregunta, subtema_id)
         agregar_mensaje(sesion_actual, "jarvis", resultado)
 
-        # TTS: solo la definición (thread-safe, usa la queue directamente)
+        # Preparar texto TTS (solo la definición)
         definicion = resultado.get("definicion", "")
+        texto_tts = ""
         if definicion:
             texto_tts = definicion
             if resultado.get("hay_contenido_adicional"):
                 texto_tts += " Lo demás te lo dejé en la pizarra."
-            _tts_profesor(texto_tts)
 
-        # Actualizar UI desde el hilo principal
+        # Pasar datos al hilo principal via dict compartido + event_generate (thread-safe)
+        estado["pendiente"] = (resultado, encabezado, texto_tts)
         try:
-            win.after(0, lambda: _actualizar_ui_con_respuesta(resultado, encabezado))
+            win.event_generate("<<ProfesorRespuesta>>", when="tail")
         except tk.TclError:
             pass  # La ventana fue cerrada antes de que llegara la respuesta
 
@@ -525,6 +558,7 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
 
     win.protocol("WM_DELETE_WINDOW", _on_cerrar)
     btn_cerrar.configure(command=_on_cerrar)
+
 
     # ── Mensajes de bienvenida / recarga ─────────────────────────────────────
 
