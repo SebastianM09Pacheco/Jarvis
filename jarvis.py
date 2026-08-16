@@ -1,4 +1,22 @@
 from asyncio import windows_utils
+import asyncio.proactor_events as _pev
+
+# ── Workaround: Python bug bpo-39232 ────────────────────────────────────────
+# On Windows, _ProactorBasePipeTransport.__del__ calls _warn() whose __repr__
+# raises ValueError("I/O operation on closed pipe"). Python prints this as an
+# "Exception ignored in" traceback that cannot be caught with warnings.filter.
+# The fix is to wrap __del__ so the ValueError is swallowed silently.
+_orig_del = _pev._ProactorBasePipeTransport.__del__
+
+def _patched_del(self):
+    try:
+        _orig_del(self)
+    except Exception:
+        pass
+
+_pev._ProactorBasePipeTransport.__del__ = _patched_del
+# ────────────────────────────────────────────────────────────────────────────
+
 import os
 import re
 import sys
@@ -57,6 +75,14 @@ except ImportError:
     print("[Aviso]: modo_profesor no disponible. Comandos del Modo Profesor desactivados.")
 # --- FIN NUEVO: Modo Profesor ---
 
+# --- Discord Rich Presence ---
+try:
+    from discord_presence import RichPresenceManager
+    DISCORD_PRESENCE_DISPONIBLE = True
+except ImportError:
+    DISCORD_PRESENCE_DISPONIBLE = False
+# --- FIN Discord Rich Presence ---
+
 # Dependencias para control de volumen en Windows
 from ctypes import cast, POINTER
 from comtypes import CLSCTX_ALL
@@ -93,6 +119,11 @@ MODELO_IA = "llama-3.3-70b-versatile"
 # Descargar el modelo de voz una sola vez con:
 #   python -m piper.download_voices es_AR-daniela-high
 PIPER_VOICE_MODEL = os.getenv("PIPER_VOICE_MODEL", "es_AR-daniela-high.onnx")
+
+# ─── Discord Rich Presence ─────────────────────────────────────────────────────
+# PASO MANUAL: crea una app en https://discord.com/developers/applications,
+# copia el "Application ID" y ponlo en tu .env como: DISCORD_CLIENT_ID=tu_id_aqui
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "TU_CLIENT_ID_AQUI")
 PIPER_DISPONIBLE = False
 _piper_voice = None
 try:
@@ -2638,6 +2669,10 @@ def on_closing():
     is_listening_active = False
     modo_radio_activo = False
     
+    # Detener Rich Presence de Discord (limpia la activity del perfil)
+    if _discord_presence is not None:
+        _discord_presence.detener()
+
     # Cerrar la ventana de video si la radio estaba reproduciendo algo
     if titulo_radio_actual:
         cerrar_ventana_video(titulo_radio_actual)
@@ -6267,6 +6302,15 @@ if __name__ == "__main__":
     print("- Haz CLIC IZQUIERDO para MICROFONO, DERECHO para SALIR")
     print("- Puedes escribir en esta consola para hablarle a Jarvis")
     print("====================================================")
+
+    # Arrancar Discord Rich Presence (hilo daemon, falla en silencio si Discord no está abierto)
+    if DISCORD_PRESENCE_DISPONIBLE and DISCORD_CLIENT_ID != "TU_CLIENT_ID_AQUI":
+        _discord_presence = RichPresenceManager(client_id=DISCORD_CLIENT_ID)
+        _discord_presence.iniciar()
+    else:
+        _discord_presence = None
+        if DISCORD_PRESENCE_DISPONIBLE and DISCORD_CLIENT_ID == "TU_CLIENT_ID_AQUI":
+            print("[Discord Presence] DISCORD_CLIENT_ID no configurado. Agrega DISCORD_CLIENT_ID=tu_id en el .env")
 
     threading.Thread(target=listen_loop, daemon=True).start()
     threading.Thread(target=revisar_eventos, daemon=True).start()
