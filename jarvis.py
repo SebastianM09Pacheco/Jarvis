@@ -110,19 +110,8 @@ YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY")
 # Constantes para la ejecución de Brave
 BRAVE_EXE = os.getenv("BRAVE_EXE", r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
 
-MODELO_IA = "llama-3.3-70b-versatile"
-
-# ==========================================
-# CONFIGURACIÓN DE VOZ — PIPER TTS (local, offline, baja latencia)
-# ==========================================
-# Requiere: pip install piper-tts sounddevice
-# Descargar el modelo de voz una sola vez con:
-#   python -m piper.download_voices es_AR-daniela-high
+MODELO_IA = "groq/compound-mini"
 PIPER_VOICE_MODEL = os.getenv("PIPER_VOICE_MODEL", "es_AR-daniela-high.onnx")
-
-# ─── Discord Rich Presence ─────────────────────────────────────────────────────
-# PASO MANUAL: crea una app en https://discord.com/developers/applications,
-# copia el "Application ID" y ponlo en tu .env como: DISCORD_CLIENT_ID=tu_id_aqui
 DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "TU_CLIENT_ID_AQUI")
 PIPER_DISPONIBLE = False
 _piper_voice = None
@@ -663,8 +652,8 @@ def llamar_gemini_nativo(model_name, messages, temperature=0.7, max_tokens=None)
 def ask_groq(text):
     """Llama a la API de Groq, llevando el contexto general de la charla."""
     global chat_history
-    if len(chat_history) > 20:
-        chat_history = chat_history[-20:]
+    if len(chat_history) > 10:
+        chat_history = chat_history[-10:]
 
     try:
         if not ("gemini-" in MODELO_IA):
@@ -672,32 +661,49 @@ def ask_groq(text):
                 speak_and_wait("Señor, no identifico la API Key de Groq en su archivo entorno. Por favor revíselo.")
                 return
 
-        # --- FUNCIONALIDAD 1: Inyectar los últimos 10 errores en el system prompt ---
+        # --- FUNCIONALIDAD 1: Inyectar los últimos errores en el system prompt (limitado) ---
         system_con_errores = SYSTEM_PROMPT
         try:
             if os.path.exists(JARVIS_MEMORY_FILE):
                 with open(JARVIS_MEMORY_FILE, "r", encoding="utf-8") as _mf:
                     _memoria = json.load(_mf)
-                _ultimos_errores = _memoria.get("errores", [])[-10:]
+                _ultimos_errores = _memoria.get("errores", [])[-3:]  # Solo los 3 más recientes
                 if _ultimos_errores:
                     _resumen = "; ".join(
-                        f"[{e['fecha']}] {e['funcionalidad']} — {e['accion_fallida']}: {e['error']}"
+                        f"[{e['fecha']}] {e['funcionalidad']}: {e['error'][:200]}"  # Max 200 chars por error
                         for e in _ultimos_errores
                     )
                     system_con_errores += (
-                        f"\n\nErrores recientes que debes evitar repetir: {_resumen}"
+                        f"\n\nErrores recientes: {_resumen}"
                     )
         except Exception:
             pass  # Si falla la lectura de memoria, continuar con el prompt normal
         # -------------------------------------------------------------------------
 
+        # Inyectar fecha y hora actual para que el LLM pueda responder preguntas de tiempo
+        meses_es = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"]
+        _ahora = datetime.datetime.now(zona_horaria_actual)
+        _fmt = "%#I:%M %p" if formato_12h else "%H:%M"
+        _ctx_tiempo = (
+            f"Fecha y hora actuales: {_ahora.day} de {meses_es[_ahora.month-1]} de {_ahora.year}, "
+            f"{_ahora.strftime(_fmt)}."
+        )
         messages = [
-            {"role": "system", "content": system_con_errores}
+            {"role": "system", "content": system_con_errores + "\n" + _ctx_tiempo}
         ] + chat_history
         
         if "gemini-" in MODELO_IA:
             completion = llamar_gemini_nativo(MODELO_IA, messages, temperature=0.7, max_tokens=1024)
-        elif "openai/" in MODELO_IA or "anthropic/" in MODELO_IA or "google/" in MODELO_IA:
+        elif MODELO_IA.startswith("groq/"):  # Modelos nativos de Groq (ej: groq/compound)
+            client = Groq(api_key=API_KEY)
+            completion = client.chat.completions.create(
+                model=MODELO_IA,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=1024,
+                user="sebastian_pc"
+            )
+        elif "/" in MODELO_IA:  # Otros modelos con proveedor/modelo → OpenRouter
             from openai import OpenAI
             api_key_or = os.getenv("OPENROUTER_API_KEY") or API_KEY
             client = OpenAI(api_key=api_key_or, base_url="https://openrouter.ai/api/v1")
@@ -725,6 +731,19 @@ def ask_groq(text):
             return
         else:
             reply = completion.choices[0].message.content
+        # --- Filtrar razonamiento interno antes de hablar ---
+        import re
+        # 1. Eliminar bloques <think>...</think>
+        reply = re.sub(r'<think>.*?</think>', '', reply, flags=re.DOTALL)
+        # 2. Eliminar secciones "Pensamiento:" / "Thinking:" al inicio (hasta línea en blanco)
+        reply = re.sub(
+            r'^(Pensamiento|Thinking|Razonamiento|Chain of thought)[:\s].*?(?=\n\s*\n|\Z)',
+            '', reply, flags=re.DOTALL | re.IGNORECASE
+        )
+        reply = reply.strip()
+        # Si quedó vacío (solo era razonamiento), pedir al modelo una respuesta directa
+        if not reply:
+            reply = "Entendido, señor."
         speak_and_wait(reply)
     except Exception as e:
         print(f"[Error IA]: {e}")
@@ -1604,30 +1623,45 @@ def buscar_en_google(query):
     except Exception as e:
         speak_and_wait("Hubo un error al intentar abrir el navegador web.")
 
+# Mapa compartido de zonas horarias
+_MAPEO_ZONAS = {
+    "españa": "Europe/Madrid", "madrid": "Europe/Madrid",
+    "méxico": "America/Mexico_City", "mexico": "America/Mexico_City",
+    "argentina": "America/Argentina/Buenos_Aires", "buenos aires": "America/Argentina/Buenos_Aires",
+    "colombia": "America/Bogota", "bogotá": "America/Bogota", "bogota": "America/Bogota",
+    "chile": "America/Santiago", "santiago": "America/Santiago",
+    "perú": "America/Lima", "peru": "America/Lima", "lima": "America/Lima",
+    "venezuela": "America/Caracas", "caracas": "America/Caracas",
+    "republica dominicana": "America/Santo_Domingo", "república dominicana": "America/Santo_Domingo",
+    "santo domingo": "America/Santo_Domingo", "santo doming": "America/Santo_Domingo", "dominicana": "America/Santo_Domingo",
+    "san pedro de macoris": "America/Santo_Domingo", "san pedro de macorís": "America/Santo_Domingo",
+    "santiago de los caballeros": "America/Santo_Domingo", "la romana": "America/Santo_Domingo", "puerto plata": "America/Santo_Domingo",
+    "estados unidos": "America/New_York", "nueva york": "America/New_York", "miami": "America/New_York",
+    "londres": "Europe/London", "inglaterra": "Europe/London",
+    "japon": "Asia/Tokyo", "japón": "Asia/Tokyo", "tokio": "Asia/Tokyo",
+    "china": "Asia/Shanghai", "pekin": "Asia/Shanghai", "pekín": "Asia/Shanghai"
+}
+
 def cambiar_zona_horaria(lugar):
     global zona_horaria_actual
-    mapeo_zonas = {
-        "españa": "Europe/Madrid", "madrid": "Europe/Madrid",
-        "méxico": "America/Mexico_City", "mexico": "America/Mexico_City",
-        "argentina": "America/Argentina/Buenos_Aires", "buenos aires": "America/Argentina/Buenos_Aires",
-        "colombia": "America/Bogota", "bogotá": "America/Bogota", "bogota": "America/Bogota",
-        "chile": "America/Santiago", "santiago": "America/Santiago",
-        "perú": "America/Lima", "peru": "America/Lima", "lima": "America/Lima",
-        "venezuela": "America/Caracas", "caracas": "America/Caracas",
-        "republica dominicana": "America/Santo_Domingo", "república dominicana": "America/Santo_Domingo", "santo domingo": "America/Santo_Domingo", "santo doming": "America/Santo_Domingo", "dominicana": "America/Santo_Domingo",
-        "estados unidos": "America/New_York", "nueva york": "America/New_York", "miami": "America/New_York",
-        "londres": "Europe/London", "inglaterra": "Europe/London",
-        "japon": "Asia/Tokyo", "japón": "Asia/Tokyo", "tokio": "Asia/Tokyo",
-        "china": "Asia/Shanghai", "pekin": "Asia/Shanghai", "pekín": "Asia/Shanghai"
-    }
-    
     lugar_lower = lugar.lower()
-    for clave, valor in mapeo_zonas.items():
+    for clave, valor in _MAPEO_ZONAS.items():
         if clave in lugar_lower:
             zona_horaria_actual = pytz.timezone(valor)
             speak_and_wait(f"He cambiado la zona horaria del reloj a {clave.title()}.")
             return
-            
+    speak_and_wait(f"No logré encontrar la zona horaria para {lugar} en mi base de datos principal.")
+
+def mostrar_hora_en_lugar(lugar):
+    """Muestra la hora en un lugar sin cambiar la zona horaria global del reloj."""
+    lugar_lower = lugar.lower()
+    for clave, valor in _MAPEO_ZONAS.items():
+        if clave in lugar_lower:
+            tz = pytz.timezone(valor)
+            fmt = "%#I:%M %p" if formato_12h else "%H:%M"
+            hora_str = datetime.datetime.now(tz).strftime(fmt)
+            speak_and_wait(f"Señor, en {clave.title()} son las {hora_str}.")
+            return
     speak_and_wait(f"No logré encontrar la zona horaria para {lugar} en mi base de datos principal.")
 
 # ==========================================
@@ -1963,7 +1997,20 @@ def process_command(text):
         buscar_en_google(match_google.group(1).strip())
         return
         
-    match_zona = re.search(r'(?:cambi(?:a|ar)\s+la\s+zona\s+horaria|cambi(?:a|ar)\s+el\s+reloj|pon\s+la\s+hora|qué\s+hora\s+es|que\s+hora\s+es|hora)(?:\s+(?:a|de|en))?\s+(.+)', text_lower)
+    # Consultar hora en un lugar específico (SIN cambiar zona global)
+    match_hora_lugar = re.search(
+        r'(?:dime la hora|qu[eé] hora es|cu[aá]nto son las|hora actual)\s+(?:en|de)\s+(.+)',
+        text_lower
+    )
+    if match_hora_lugar and "formato" not in text_lower:
+        mostrar_hora_en_lugar(match_hora_lugar.group(1).strip())
+        return
+
+    # Cambiar zona horaria global (solo cuando se pide explícitamente)
+    match_zona = re.search(
+        r'(?:cambi(?:a|ar)\s+la\s+zona\s+horaria|cambi(?:a|ar)\s+el\s+reloj|pon\s+la\s+hora)\s+(?:a|de|en)\s+(.+)',
+        text_lower
+    )
     if match_zona and "formato" not in text_lower:
         cambiar_zona_horaria(match_zona.group(1).strip())
         return
@@ -1984,7 +2031,7 @@ def process_command(text):
 
     
     # -- 1. HORA Y FECHA (Local) --
-    if "qué hora es" in text_lower or "que hora es" in text_lower or "dime la hora" in text_lower:
+    if re.search(r'(?:qu[eé] hora[s]? (?:es|son)|dime la hora|la hora es|me dices la hora|d[ií]me qu[eé] hora|cu[aá]nto[s]? son)', text_lower):
         fmt = "%#I:%M %p" if formato_12h else "%H:%M"
         hora_str = datetime.datetime.now(zona_horaria_actual).strftime(fmt)
         speak_and_wait(f"Señor, son exactamente las {hora_str}.")
@@ -2231,8 +2278,13 @@ def process_command(text):
         return
 
     # -- 9. REPRODUCIR MÚSICA (YOUTUBE O SPOTIFY) --
-    triggers_musica = ["youtube", "spotify", "reproduce", "reproducir", "quiero escuchar", "pon"]
-    if any(t in text_lower for t in triggers_musica):
+    triggers_musica_exactos = ["youtube", "spotify", "reproduce", "reproducir", "quiero escuchar"]
+    triggers_musica_palabra = ["pon", "ponme"]  # Solo como palabra completa para evitar falsos positivos
+    _hit_musica = (
+        any(t in text_lower for t in triggers_musica_exactos) or
+        any(re.search(r'\b' + t + r'\b', text_lower) for t in triggers_musica_palabra)
+    )
+    if _hit_musica:
         plataforma = "Spotify" if "spotify" in text_lower else "YouTube"
         palabras_a_eliminar = ["reproduce", "reproducir", "pon", "ponme", "busca", "buscar", "quiero escuchar", "en youtube", "youtube", "en spotify", "spotify", "por favor", "la cancion", "la canción"]
         cancion = text_lower
