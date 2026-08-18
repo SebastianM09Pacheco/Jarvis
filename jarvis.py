@@ -53,7 +53,6 @@ except ImportError:
     JARVIS_AJEDREZ_DISPONIBLE = False
     print("[Aviso]: jarvis_ajedrez no está disponible. El módulo de ajedrez no funcionará.")
 
-# --- NUEVO (Fase 5): GameHub ---
 try:
     from gamehub.integration.gamehub_client import (
         gh_abrir_juego,
@@ -65,23 +64,18 @@ try:
 except ImportError:
     GAMEHUB_DISPONIBLE = False
     print("[Aviso]: gamehub no está disponible. Los comandos de GameHub no funcionarán.")
-# --- FIN NUEVO (Fase 5) ---
-# --- NUEVO: Modo Profesor ---
 try:
     from modo_profesor.ui_pizarra import abrir_modo_profesor
     MODO_PROFESOR_DISPONIBLE = True
 except ImportError:
     MODO_PROFESOR_DISPONIBLE = False
     print("[Aviso]: modo_profesor no disponible. Comandos del Modo Profesor desactivados.")
-# --- FIN NUEVO: Modo Profesor ---
 
-# --- Discord Rich Presence ---
 try:
     from discord_presence import RichPresenceManager
     DISCORD_PRESENCE_DISPONIBLE = True
 except ImportError:
     DISCORD_PRESENCE_DISPONIBLE = False
-# --- FIN Discord Rich Presence ---
 
 # Dependencias para control de volumen en Windows
 from ctypes import cast, POINTER
@@ -260,7 +254,6 @@ WALLPAPER_ENGINE_EXE = os.getenv("WALLPAPER_ENGINE_EXE", r"C:\Program Files (x86
 MODOS = {
     "judas": {
         "frase": "Activando el protocolo Judas. Preparado para lo peor, señor.",
-        # El ID de la carpeta de workshop debes reemplazarlo con el del fondo exacto de Judas
         "wallpaper": r"C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3008513803\project.json"
     },
     "radio": {
@@ -282,7 +275,6 @@ if os.path.exists(CHAT_HISTORY_FILE):
     try:
         with open(CHAT_HISTORY_FILE, "r", encoding="utf-8") as f:
             chat_history = json.load(f)
-            # Limpiar historial si tiene el formato antiguo de Gemini
             if chat_history and "parts" in chat_history[0]:
                 chat_history = []
     except Exception as e:
@@ -328,8 +320,7 @@ def speaker_thread_func():
             if PIPER_DISPONIBLE:
                 _piper_hablar(text)
             else:
-                # Respaldo: pyttsx3 (se usa solo si Piper no está disponible)
-                # Inicialización statless por cada frase para evitar errores de loop en memoria
+                # Inicialización stateless por cada frase para evitar errores de loop en memoria
                 engine = pyttsx3.init()
                 voces_espanol = [v for v in engine.getProperty('voices') if 'spanish' in v.name.lower() or 'es_' in v.id.lower() or 'es-' in v.id.lower()]
                 voz_seleccionada = next((v.id for v in voces_espanol if any(n in v.name.lower() for n in ['pablo', 'raul', 'david'])), voces_espanol[-1].id if voces_espanol else None)
@@ -339,8 +330,6 @@ def speaker_thread_func():
 
                 engine.say(text)
                 engine.runAndWait()
-
-                # Forzar limpieza
                 del engine
 
         except Exception as e:
@@ -380,43 +369,33 @@ def speak_and_wait(text):
     clean_text = text.replace('*', '').replace('#', '').replace('_', '').replace('`', '').replace('~', '')
     clean_text = clean_text.replace('"', '').replace("'", '').replace('[', '').replace(']', '')
     
-    # Control de volumen para el Modo Radio
+    # En Modo Radio: atenuar navegadores, esperar que Jarvis hable y restaurar volumen
     if modo_radio_activo:
         volumenes_anteriores = {}
         try:
-            # Guardar el volumen actual y atenuar Brave/Chrome/Edge al 20%
             volumenes_anteriores = atenuar_volumen_navegadores(0.2)
         except Exception as e:
-            # Si falla el control de volumen, Jarvis continúa hablando sin interrumpirse
             print(f"[Error control volumen - Radio]: {e}")
-            
-        # Esperar 0.5 segundos para una transición natural
+
         time.sleep(0.5)
-        
-        # Encolar el texto para hablar
         speak_queue.put(clean_text)
-        
-        # Esperar a que comience a hablar (con un tiempo de espera de seguridad de 2 segundos)
+
         start_wait = time.time()
         while not is_speaking and (time.time() - start_wait) < 2.0:
             time.sleep(0.05)
-            
-        # Con timeout de seguridad de 30 segundos:
+
         timeout_habla = time.time() + 30
         while is_speaking and time.time() < timeout_habla:
             time.sleep(0.05)
-            
-        # Esperar 0.5 segundos más tras finalizar el habla
+
         time.sleep(0.5)
-        
-        # Restaurar el nivel de volumen original de los navegadores
+
         if volumenes_anteriores:
             try:
                 restaurar_volumen_navegadores(volumenes_anteriores)
             except Exception as e:
                 print(f"[Error control volumen - Radio]: {e}")
     else:
-        # Reproducir voz de forma estándar si el modo radio no está activo
         speak_queue.put(clean_text)
 
 # ==========================================
@@ -544,8 +523,6 @@ def read_news():
         return
         
     try:
-        # Usamos el endpoint everything con una búsqueda general en español para asegurar resultados,
-        # y añadimos un User-Agent ya que NewsAPI bloquea las peticiones de Python por defecto.
         url = f"https://newsapi.org/v2/everything?q=noticias OR mundo OR tecnología&language=es&sortBy=publishedAt&apiKey={NEWS_API_KEY}"
         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
         res = requests.get(url, headers=headers, timeout=5).json()
@@ -661,24 +638,23 @@ def ask_groq(text):
                 speak_and_wait("Señor, no identifico la API Key de Groq en su archivo entorno. Por favor revíselo.")
                 return
 
-        # --- FUNCIONALIDAD 1: Inyectar los últimos errores en el system prompt (limitado) ---
+        # Inyectar los últimos errores en el system prompt para que el LLM tenga contexto de fallos recientes
         system_con_errores = SYSTEM_PROMPT
         try:
             if os.path.exists(JARVIS_MEMORY_FILE):
                 with open(JARVIS_MEMORY_FILE, "r", encoding="utf-8") as _mf:
                     _memoria = json.load(_mf)
-                _ultimos_errores = _memoria.get("errores", [])[-3:]  # Solo los 3 más recientes
+                _ultimos_errores = _memoria.get("errores", [])[-3:]
                 if _ultimos_errores:
                     _resumen = "; ".join(
-                        f"[{e['fecha']}] {e['funcionalidad']}: {e['error'][:200]}"  # Max 200 chars por error
+                        f"[{e['fecha']}] {e['funcionalidad']}: {e['error'][:200]}"
                         for e in _ultimos_errores
                     )
                     system_con_errores += (
                         f"\n\nErrores recientes: {_resumen}"
                     )
         except Exception:
-            pass  # Si falla la lectura de memoria, continuar con el prompt normal
-        # -------------------------------------------------------------------------
+            pass
 
         # Inyectar fecha y hora actual para que el LLM pueda responder preguntas de tiempo
         meses_es = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"]
@@ -694,7 +670,7 @@ def ask_groq(text):
         
         if "gemini-" in MODELO_IA:
             completion = llamar_gemini_nativo(MODELO_IA, messages, temperature=0.7, max_tokens=1024)
-        elif MODELO_IA.startswith("groq/"):  # Modelos nativos de Groq (ej: groq/compound)
+        elif MODELO_IA.startswith("groq/"):
             client = Groq(api_key=API_KEY)
             completion = client.chat.completions.create(
                 model=MODELO_IA,
@@ -703,7 +679,7 @@ def ask_groq(text):
                 max_tokens=1024,
                 user="sebastian_pc"
             )
-        elif "/" in MODELO_IA:  # Otros modelos con proveedor/modelo → OpenRouter
+        elif "/" in MODELO_IA:  # proveedor/modelo → OpenRouter
             from openai import OpenAI
             api_key_or = os.getenv("OPENROUTER_API_KEY") or API_KEY
             client = OpenAI(api_key=api_key_or, base_url="https://openrouter.ai/api/v1")
@@ -731,17 +707,14 @@ def ask_groq(text):
             return
         else:
             reply = completion.choices[0].message.content
-        # --- Filtrar razonamiento interno antes de hablar ---
+        # Filtrar bloques de razonamiento interno del modelo antes de hablar
         import re
-        # 1. Eliminar bloques <think>...</think>
         reply = re.sub(r'<think>.*?</think>', '', reply, flags=re.DOTALL)
-        # 2. Eliminar secciones "Pensamiento:" / "Thinking:" al inicio (hasta línea en blanco)
         reply = re.sub(
             r'^(Pensamiento|Thinking|Razonamiento|Chain of thought)[:\s].*?(?=\n\s*\n|\Z)',
             '', reply, flags=re.DOTALL | re.IGNORECASE
         )
         reply = reply.strip()
-        # Si quedó vacío (solo era razonamiento), pedir al modelo una respuesta directa
         if not reply:
             reply = "Entendido, señor."
         speak_and_wait(reply)
@@ -760,7 +733,7 @@ def enviar_notificacion(titulo, mensaje, prioridad="high"):
             timeout=5
         )
     except Exception:
-        pass  # Si falla el envío, no pasa nada
+        pass
 
 def obtener_ruta_navegador():
     """Busca en el sistema de archivos rutas comunes de navegadores para lanzarlos en modo app."""
@@ -829,13 +802,12 @@ def obtener_canciones_playlist(playlist_id):
     try:
         import googleapiclient.discovery
         
-        # Construir el cliente de la API de YouTube
         youtube = googleapiclient.discovery.build("youtube", "v3", developerKey=YOUTUBE_API_KEY)
-        
+
         video_items = []
         next_page_token = None
-        
-        # Obtener todos los elementos de la playlist (paginando si es necesario)
+
+        # Paginar hasta obtener todos los elementos de la playlist
         while True:
             request = youtube.playlistItems().list(
                 part="snippet,contentDetails",
@@ -844,18 +816,18 @@ def obtener_canciones_playlist(playlist_id):
                 pageToken=next_page_token
             )
             response = request.execute()
-            
+
             for item in response.get("items", []):
                 video_id = item["contentDetails"]["videoId"]
                 title = item["snippet"]["title"]
                 video_items.append((video_id, title))
-                
+
             next_page_token = response.get("nextPageToken")
             if not next_page_token:
                 break
-                
+
         results = []
-        # Obtener las duraciones de los videos en lotes de 50 para optimizar llamadas
+        # Obtener duraciones en lotes de 50 para minimizar llamadas a la API
         for i in range(0, len(video_items), 50):
             chunk = video_items[i:i+50]
             video_ids = [item[0] for item in chunk]
@@ -870,8 +842,8 @@ def obtener_canciones_playlist(playlist_id):
             for video_detail in resp.get("items", []):
                 vid_id = video_detail["id"]
                 iso_duration = video_detail["contentDetails"]["duration"]
-                
-                # Parser manual de duración ISO 8601 a segundos
+
+                # Convertir duración ISO 8601 a segundos
                 hours = 0
                 minutes = 0
                 seconds = 0
@@ -906,7 +878,6 @@ def hilo_radio():
     """Hilo secundario que maneja la reproducción de la playlist y actúa de locutor entre canciones."""
     global titulo_radio_actual
     try:
-        # Obtener el playlist_id de la URL del día actual
         dia_num = datetime.datetime.now().weekday()
         url = MODOS["radio"]["mix_por_dia"].get(dia_num)
         if not url:
@@ -919,11 +890,9 @@ def hilo_radio():
             return
             
         playlist_id = match.group(1)
-        
-        # Obtener las canciones de la playlist
+
         canciones = obtener_canciones_playlist(playlist_id)
         if not canciones:
-            # Si obtener_canciones_playlist falló, la función interna ya avisó por voz y salimos
             return
             
         titulo_anterior = None
@@ -937,19 +906,17 @@ def hilo_radio():
                 video_id, titulo, duracion_segundos = song
                 titulo_radio_actual = titulo
                 
-                # Validar que el ID de video sea seguro para evitar inyección de comandos en subprocess
+                # Validar el ID de video para evitar inyección de comandos en subprocess
                 if not re.match(r"^[a-zA-Z0-9_-]{11}$", video_id):
                     print(f"[Error de Seguridad]: ID de video no válido detectado: {video_id}")
                     continue
-                
-                # Cerrar la canción anterior antes de reproducir la nueva
+
                 if titulo_anterior:
                     cerrar_ventana_video(titulo_anterior)
                     time.sleep(0.5)
                 
                 song_url = f"https://www.youtube.com/watch?v={video_id}"
-                
-                # Abrir la canción actual en el navegador Brave con el perfil real del usuario
+
                 if os.path.exists(BRAVE_EXE):
                     subprocess.Popen([  # nosemgrep
                         BRAVE_EXE,
@@ -958,10 +925,10 @@ def hilo_radio():
                     ])
                 else:
                     webbrowser.open_new(song_url)
-                
-                # Minimizar la ventana del navegador (Brave/Chrome/etc.) en segundo plano tras abrirse
+
+                # Minimizar el navegador en segundo plano (requiere pywin32)
                 if not PYWIN32_DISPONIBLE:
-                    pass  # Sin pywin32, simplemente no minimizamos
+                    pass
                 else:
                     try:
                         time.sleep(1.5)
@@ -974,7 +941,7 @@ def hilo_radio():
                     except Exception as e:
                         print(f"[Error minimizando navegador]: {e}")
                 
-                # Esperar la duración de la canción chequeando modo_radio_activo cada 1 segundo para una respuesta rápida
+                # Esperar la duración chequeando modo_radio_activo cada 1 segundo
                 tiempo_transcurrido = 0
                 while tiempo_transcurrido < duracion_segundos:
                     if not modo_radio_activo:
@@ -982,16 +949,13 @@ def hilo_radio():
                         return
                     time.sleep(min(1, duracion_segundos - tiempo_transcurrido))
                     tiempo_transcurrido += 1
-                    
-                # Si el modo radio sigue activo al terminar la canción, hablar
+
                 if not modo_radio_activo:
                     cerrar_ventana_video(titulo)
                     return
-                    
-                # Registrar el título actual para cerrarlo antes de la siguiente canción
+
                 titulo_anterior = titulo
-                
-                # Elegir la frase del locutor
+
                 if idx == len(canciones) - 1:
                     frase = "Hemos llegado al final de la lista, señor. Pero Radio Jarvis nunca para, volvemos desde el principio."
                 else:
@@ -1008,8 +972,7 @@ def hilo_radio():
                         f"Y continuamos. Ahora le traemos {siguiente_cancion} en Radio Jarvis."
                     ]
                     frase = random.choice(frases_emision)
-                    
-                # Hablar
+
                 speak_and_wait(frase)
                         
     except Exception as e:
@@ -1026,7 +989,6 @@ def activar_modo(nombre_modo):
         return
 
     global modo_radio_activo, titulo_radio_actual
-    # Desactivar la radio si estaba activa y se selecciona otro modo
     if modo_radio_activo and nombre_modo.lower() != "radio":
         modo_radio_activo = False
         if titulo_radio_actual:
@@ -1036,7 +998,6 @@ def activar_modo(nombre_modo):
     mix_por_dia = modo.get("mix_por_dia")
     if mix_por_dia:
         try:
-            # Verificación de YOUTUBE_API_KEY para el modo radio
             if nombre_modo.lower() == "radio":
                 if modo_radio_activo:
                     speak_and_wait("Señor, el modo radio ya se encuentra activo.")
@@ -1061,10 +1022,7 @@ def activar_modo(nombre_modo):
             ]
             
             speak_and_wait(random.choice(frases_activacion))
-            
-            # En la versión de la API de YouTube, el hilo_radio() abrirá los videos de forma ordenada uno por uno.
-            # Por lo tanto, no abrimos la URL de la playlist completa aquí para evitar pestañas duplicadas.
-            
+
             modo_radio_activo = True
             threading.Thread(target=hilo_radio, daemon=True).start()
             return
@@ -1130,7 +1088,6 @@ def revisar_eventos():
                 fecha_evento = datetime.datetime.fromisoformat(evento['fecha_hora'])
                 diferencia = (fecha_evento - ahora).total_seconds()
                 
-                # Avisar cuando falten 5 minutos (escala de 0 a 330 segundos)
                 if 0 < diferencia <= 330:
                     mensaje = f"Señor, le recuerdo que en 5 minutos tiene programado: {evento['nombre']}."
                     speak_and_wait(mensaje)
@@ -1680,7 +1637,6 @@ def subir_a_github(mensaje_commit=None):
         )
         return
 
-    # Mensaje de commit automático con fecha y hora
     if not mensaje_commit:
         ahora = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         mensaje_commit = f"Actualización automática de Jarvis — {ahora}"
@@ -1688,8 +1644,6 @@ def subir_a_github(mensaje_commit=None):
     speak_and_wait("Iniciando sincronización con GitHub. Un momento, señor.")
 
     repo_dir = os.path.dirname(os.path.abspath(__file__))
-
-    # URL autenticada: https://token@github.com/usuario/repo.git
     remote_url = f"https://{github_token}@github.com/{github_repo}.git"
 
     comandos = [
@@ -1706,9 +1660,8 @@ def subir_a_github(mensaje_commit=None):
                 text=True,
                 timeout=60
             )
-            # "nothing to commit" no es un error real
             if resultado.returncode != 0 and "nothing to commit" not in resultado.stdout:
-                # Si es el push y falla por rama, intentar con 'master'
+                # Si falla el push por nombre de rama, intentar con 'master'
                 if "push" in cmd and "HEAD:main" in cmd:
                     cmd[-1] = "HEAD:master"
                     resultado = subprocess.run(
@@ -1783,11 +1736,8 @@ def _extraer_nivel_profesor(text):
 def process_command(text):
     """Analiza la frase para identificar comandos locales. Si no detecta nada particular, usa la IA."""
     text_lower = text.lower()
-    
-    # 1. LOG DE ACTIVIDAD
     log_actividad(text)
 
-    # 2. CONTROLES DE DESACTIVACIÓN / DETENCIÓN URGENTES (Radio, Alarma, Apagar/Silenciar/Ocultar Jarvis)
     if any(cmd in text_lower for cmd in ["basta", "cállate", "callate", "silencio", "skipeo", "stop", "para de hablar"]):
         stop_jarvis_speaking()
         return
@@ -1797,8 +1747,6 @@ def process_command(text):
         try:
             if modo_radio_activo:
                 modo_radio_activo = False
-                
-                # Cerrar la ventana de video de forma inmediata
                 if titulo_radio_actual:
                     cerrar_ventana_video(titulo_radio_actual)
                     titulo_radio_actual = None
@@ -1820,7 +1768,7 @@ def process_command(text):
         speak_and_wait("Alarma desactivada, señor.")
         return
 
-    # -- SISTEMA DE CONTROL DE JARVIS --
+
     if text_lower in ["apágate", "apagate", "apagar", "ciérrate", "cierrate", "desconéctate", "desconectate"]:
         speak_and_wait("Entendido, señor. Apagando sistemas principales. Hasta la próxima.")
         def delay_shutdown():
@@ -1845,7 +1793,6 @@ def process_command(text):
         speak_and_wait("Interfaz restaurada, a su disposición.")
         return
 
-    # --- NUEVO (Fase 5): GameHub — detección rápida de "abre GameHub" ---
     frases_gamehub_interfaz = [
         "abre gamehub", "abrí gamehub", "abrir gamehub",
         "abre game hub", "abrir game hub",
@@ -1856,9 +1803,7 @@ def process_command(text):
     if GAMEHUB_DISPONIBLE and any(frase in text_lower for frase in frases_gamehub_interfaz):
         threading.Thread(target=_hilo_gamehub_interfaz, daemon=True).start()
         return
-    # --- FIN NUEVO (Fase 5) ---
 
-    # --- GITHUB: SUBIR CÓDIGO ---
     frases_github = [
         "sube el código a github", "sube el codigo a github",
         "subir código a github", "subir codigo a github",
@@ -1868,15 +1813,11 @@ def process_command(text):
         "sube los cambios a github", "commit y push",
     ]
     if any(frase in text_lower for frase in frases_github):
-        # Extraer mensaje de commit personalizado si el usuario lo indicó
-        # Ej: "sube el código a github con mensaje: arreglé el bug del volumen"
         msg_match = re.search(r'(?:con mensaje[:\s]+|mensaje[:\s]+)(.+)', text_lower)
         mensaje_custom = msg_match.group(1).strip() if msg_match else None
         threading.Thread(target=subir_a_github, args=(mensaje_custom,), daemon=True).start()
         return
-    # --- FIN GITHUB ---
 
-    # --- MODO PROFESOR ---
     frases_profesor = [
         "modo profesor", "modo estudio",
         "explicame", "explícame",
@@ -1892,7 +1833,6 @@ def process_command(text):
         nivel = _extraer_nivel_profesor(text)
         root.after(0, lambda: abrir_modo_profesor(tema, nivel))
         return
-    # --- FIN MODO PROFESOR ---
 
 
     frases_spotify = [
@@ -1997,7 +1937,7 @@ def process_command(text):
         buscar_en_google(match_google.group(1).strip())
         return
         
-    # Consultar hora en un lugar específico (SIN cambiar zona global)
+    # Mostrar hora en un lugar sin cambiar la zona horaria global
     match_hora_lugar = re.search(
         r'(?:dime la hora|qu[eé] hora es|cu[aá]nto son las|hora actual)\s+(?:en|de)\s+(.+)',
         text_lower
@@ -2006,7 +1946,6 @@ def process_command(text):
         mostrar_hora_en_lugar(match_hora_lugar.group(1).strip())
         return
 
-    # Cambiar zona horaria global (solo cuando se pide explícitamente)
     match_zona = re.search(
         r'(?:cambi(?:a|ar)\s+la\s+zona\s+horaria|cambi(?:a|ar)\s+el\s+reloj|pon\s+la\s+hora)\s+(?:a|de|en)\s+(.+)',
         text_lower
@@ -2026,8 +1965,7 @@ def process_command(text):
             speak_and_wait("He cambiado el formato de reloj a 24 horas.")
         return
     
-    
-    # (El sistema de control de Jarvis fue reubicado al inicio de process_command para dar prioridad al Modo Agente)
+
 
     
     # -- 1. HORA Y FECHA (Local) --
@@ -2135,7 +2073,6 @@ def process_command(text):
         palabras = text_lower.split("abre") if "abre" in text_lower else text_lower.split("abrir")
         target = palabras[-1].strip()
         
-        # Limpiar el target de artículos y cortesías
         target_clean = target
         for prefijo in ["el ", "la ", "los ", "las ", "un ", "una "]:
             if target_clean.lower().startswith(prefijo):
@@ -2144,7 +2081,6 @@ def process_command(text):
             if target_clean.lower().endswith(sufijo):
                 target_clean = target_clean[:-len(sufijo)].strip()
         
-        # Apps del sistema y software local
         apps_locales = {
             "bloc de notas": "notepad.exe",
             "notepad": "notepad.exe",
@@ -2178,7 +2114,6 @@ def process_command(text):
                 else: subprocess.Popen(comm)
                 return
             
-        # Sitios web populares
         sitios_web = {
             "instagram": "instagram.com", "twitter": "x.com", "x": "x.com",
             "tiktok": "tiktok.com", "facebook": "facebook.com", "youtube": "youtube.com",
@@ -2194,7 +2129,6 @@ def process_command(text):
                 webbrowser.open(f"https://{url}")
                 return
                 
-        # Buscar en accesos directos locales (Juegos y Apps dinámicas)
         rutas_busqueda = [
             os.path.join(os.path.expanduser('~'), 'Desktop'),
             r"C:\Users\Public\Desktop",
@@ -2229,10 +2163,7 @@ def process_command(text):
         speak_and_wait(info_clima)
         return
         
-    # -- 8. RECORDATORIO CON TEXTO Y ALARMA SENCILLA --
-    # Buscar recordatorio específico (ej. "recuérdame sacar la basura en 5 minutos")
     match_reminder = re.search(r'(?:recuérdame|recuerdame|recordarme)\s+(.*?)\s+(?:en|dentro de)\s+(\d+)\s*(minuto|minutos|hora|horas|segundo|segundos)', text_lower)
-    # Buscar alarma genérica (ej. "alarma en 10 minutos")
     match_alarma = re.search(r'(?:alarma)[^\d]+(\d+)\s*(minuto|minutos|hora|horas|segundo|segundos)', text_lower)
     
     if match_reminder or match_alarma:
@@ -2277,7 +2208,6 @@ def process_command(text):
         threading.Thread(target=reminder_worker, args=(texto_recordar, segundos_totales), daemon=True).start()
         return
 
-    # -- 9. REPRODUCIR MÚSICA (YOUTUBE O SPOTIFY) --
     triggers_musica_exactos = ["youtube", "spotify", "reproduce", "reproducir", "quiero escuchar"]
     triggers_musica_palabra = ["pon", "ponme"]  # Solo como palabra completa para evitar falsos positivos
     _hit_musica = (
@@ -2348,8 +2278,7 @@ def process_command(text):
         elif dif in ["difícil", "dificil"]: jarvis_ajedrez.cambiar_dificultad("dificil")
         return
 
-    # -- 13. SISTEMA DE MODOS (PERFILES) --
-    # --- FUNCIONALIDAD 1: comandos de voz para memoria de errores ---
+    # Comandos de voz para la memoria de errores
     if "qué errores has tenido" in text_lower or "que errores has tenido" in text_lower:
         try:
             if os.path.exists(JARVIS_MEMORY_FILE):
@@ -2378,17 +2307,12 @@ def process_command(text):
             print(f"[Error borrando memoria]: {_eme}")
             speak_and_wait("No pude borrar la memoria de errores, señor.")
         return
-    # ---------------------------------------------------------------
 
-    # -- 11. FALLBACK A JARVIS IA (Groq Cerebro) --
-    # (El modo agente y activación conversacional fue reubicado al inicio de process_command)
     ask_groq(text)
 
 # ==========================================
 # 5. BUCLE CONSTANTE DE MICRÓFONO
 # ==========================================
-
-# --- NUEVO (Fase 5): GameHub — funciones de integración ---
 
 def _hilo_gamehub_interfaz():
     """
@@ -2468,8 +2392,6 @@ def manejar_comando_gamehub(text_lower: str):
     # Sin resultados en GameHub → no interceptar; dejar que el handler genérico siga.
     # (Puede ser una app local, sitio web, etc.)
     return None
-
-# --- FIN NUEVO (Fase 5) ---
 
 
 def listen_loop():
@@ -2570,22 +2492,17 @@ root.after(50, _process_ui_queue)
 canvas = tk.Canvas(root, width=350, height=350, bg=COLOR_TRANS, highlightthickness=0)
 canvas.pack(pady=(10, 0))
 
-# HUD Elements
 center_x, center_y = 175, 160
 hud_radius = 85
 
-# Outer rings
 canvas.create_oval(center_x-hud_radius-20, center_y-hud_radius-20, center_x+hud_radius+20, center_y+hud_radius+20, outline="#003344", width=2)
 canvas.create_oval(center_x-hud_radius-8, center_y-hud_radius-8, center_x+hud_radius+8, center_y+hud_radius+8, outline="#0088cc", width=1, dash=(4, 4))
 
-# Inner filled circle
 status_circle = canvas.create_oval(center_x-hud_radius, center_y-hud_radius, center_x+hud_radius, center_y+hud_radius, fill="#001122", outline="#0055ff", width=3)
 
-# Animated arcs
 arc_outer = canvas.create_arc(center_x-hud_radius-30, center_y-hud_radius-30, center_x+hud_radius+30, center_y+hud_radius+30, start=0, extent=60, outline="#00ffcc", width=3, style=tk.ARC)
 arc_inner = canvas.create_arc(center_x-hud_radius+15, center_y-hud_radius+15, center_x+hud_radius-15, center_y+hud_radius-15, start=180, extent=90, outline="#0055ff", width=4, style=tk.ARC)
 
-# Labels
 lbl_status = tk.Label(root, text="SISTEMA EN LÍNEA", font=("Consolas", 10, "bold"), bg=COLOR_TRANS, fg="#00e5ff")
 lbl_status.place(x=center_x, y=center_y, anchor="center")
 
@@ -2622,8 +2539,7 @@ def animate_hud():
         pulse_val += 0.05 * pulse_dir
         if pulse_val >= 1.5: pulse_dir = -1
         elif pulse_val <= 0.5: pulse_dir = 1
-        
-        # Breathing effect
+
         offset = int(5 * pulse_val)
         if current_state == "idle":
             canvas.coords(status_circle, center_x-hud_radius-offset/2, center_y-hud_radius-offset/2, center_x+hud_radius+offset/2, center_y+hud_radius+offset/2)
@@ -2648,8 +2564,7 @@ def type_text():
 def append_to_chat(sender, text):
     global typewriter_text, typewriter_idx
     print(f"[{sender}]: {text}")
-    
-    # Mantener el mini historial
+
     global chat_history
     historial_reciente = ""
     if len(chat_history) >= 2:
@@ -2703,10 +2618,7 @@ def set_indicator(state):
                 lbl_status.configure(text="RESPONDIENDO", fg="#00ffcc")
         except Exception:
             pass
-    # Ponemos update_ui en la cola de UI thread-safe para que el hilo principal
-    # la ejecute. _ui_queue es consumida por _process_ui_queue() que corre en el
-    # hilo principal via root.after(). Esto evita el RuntimeError de tkinter
-    # cuando set_indicator se llama desde un hilo secundario (p.ej. speaker_thread).
+    # Encolar en _ui_queue para ejecutar en el hilo principal de tkinter de forma thread-safe
     _ui_queue.put(update_ui)
 
 def toggle_mic():
@@ -2720,12 +2632,10 @@ def on_closing():
     global is_listening_active, chat_history, modo_radio_activo, titulo_radio_actual
     is_listening_active = False
     modo_radio_activo = False
-    
-    # Detener Rich Presence de Discord (limpia la activity del perfil)
+
     if _discord_presence is not None:
         _discord_presence.detener()
 
-    # Cerrar la ventana de video si la radio estaba reproduciendo algo
     if titulo_radio_actual:
         cerrar_ventana_video(titulo_radio_actual)
         titulo_radio_actual = None
@@ -2767,17 +2677,7 @@ import pydub
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext, CallbackQueryHandler
 
-# ===========================================================
-# DEPENDENCIAS PARA EL SISTEMA DE CONVERSIÓN DE ARCHIVOS
-# Instalar con:
-#   pip install docx2pdf pdf2docx pymupdf Pillow
-#
-# NOTA WORD→PDF: docx2pdf usa Microsoft Word (COM) en Windows.
-# Si no tienes Word instalado, instala LibreOffice y añade su
-# carpeta bin/ al PATH del sistema (soffice.exe).
-# NOTA PPT→PDF: usa LibreOffice headless. Si no está instalado,
-# la conversión de .pptx devolverá un error amigable al usuario.
-# ===========================================================
+
 try:
     import docx2pdf as _docx2pdf_mod
     DOCX2PDF_DISPONIBLE = True
@@ -3025,7 +2925,6 @@ def telegram_handle_photo(update: Update, context: CallbackContext):
 # SISTEMA DE CONVERSIÓN DE ARCHIVOS (TELEGRAM)
 # ==========================================
 
-# Directorio temporal para archivos de conversión
 _CONV_TEMP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jarvis_conversiones_temp")
 os.makedirs(_CONV_TEMP_DIR, exist_ok=True)
 
@@ -3077,16 +2976,13 @@ _CONV_OPCIONES = {
     ],
 }
 
-# Tamaño máximo aceptado para conversión (20 MB)
-_MAX_FILE_BYTES = 20 * 1024 * 1024
+_MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB
 
 
 def _get_conversion_buttons(ext: str, file_id: str) -> InlineKeyboardMarkup:
     """Genera un teclado inline con los botones de conversión para la extensión dada."""
     opciones = _CONV_OPCIONES.get(ext.lower(), [])
-    # El callback_data incluye el file_id para poder recuperar el archivo después
-    # Formato: conv_<tipo>|<file_id>
-    # Telegram limita callback_data a 64 bytes, así que usamos solo los primeros 40 chars del file_id
+    # Telegram limita callback_data a 64 bytes; usamos solo los primeros 40 chars del file_id
     short_id = file_id[:40]
     botones = [
         [InlineKeyboardButton(texto, callback_data=f"{cb}|{short_id}")]
@@ -3318,18 +3214,16 @@ def telegram_handle_conversion_callback(update: Update, context: CallbackContext
     archivos_salida = []
 
     try:
-        # Verificar autenticación usando el usuario del callback
         if str(query.from_user.id) != str(TELEGRAM_ALLOWED_ID):
             query.answer("Acceso denegado.")
             return
 
-        query.answer()  # Confirmar recepción del callback a Telegram
+        query.answer()
 
         # Parsear callback_data: formato "conv_<tipo>|<short_file_id>"
         datos = query.data.split("|")
         tipo_conversion = datos[0]
 
-        # Recuperar metadatos del archivo (guardados cuando llegó el documento)
         file_id = context.user_data.get("conv_file_id", "")
         nombre_original = context.user_data.get("conv_filename", "archivo")
         ext = context.user_data.get("conv_ext", "")
@@ -3338,19 +3232,15 @@ def telegram_handle_conversion_callback(update: Update, context: CallbackContext
             query.edit_message_text("❌ No se encontró el archivo original. Por favor envíe el archivo nuevamente.")
             return
 
-        # Mostrar mensaje de estado mientras se convierte
         query.edit_message_text(f"⚙️ Convirtiendo *{nombre_original}*, un momento...\n_(esto puede tardar unos segundos)_", parse_mode="Markdown")
 
-        # Descargar el archivo original a la carpeta temporal
         tg_file = context.bot.get_file(file_id)
         extension_entrada = os.path.splitext(nombre_original)[1]
         ruta_entrada = os.path.join(_CONV_TEMP_DIR, f"entrada_{query.from_user.id}{extension_entrada}")
         tg_file.download(ruta_entrada)
 
-        # Realizar la conversión
         archivos_salida = _hacer_conversion(ruta_entrada, tipo_conversion, nombre_original)
 
-        # Enviar el/los archivos resultantes
         chat_id = query.message.chat_id
         if len(archivos_salida) == 1:
             with open(archivos_salida[0], "rb") as f:
@@ -3363,7 +3253,6 @@ def telegram_handle_conversion_callback(update: Update, context: CallbackContext
                 )
             query.edit_message_text(f"✅ ¡Listo! Archivo convertido enviado correctamente.")
         else:
-            # Múltiples archivos (ej. PDF → imágenes)
             query.edit_message_text(f"✅ Conversión completada. Enviando {len(archivos_salida)} archivo(s)...")
             for ruta_img in archivos_salida:
                 with open(ruta_img, "rb") as f:
@@ -3374,7 +3263,6 @@ def telegram_handle_conversion_callback(update: Update, context: CallbackContext
                     )
 
     except RuntimeError as e:
-        # Error de negocio con mensaje descriptivo
         mensaje_error = f"❌ Error en la conversión: {e}"
         print(f"[Error Conversión Telegram]: {e}")
         try:
@@ -3388,7 +3276,6 @@ def telegram_handle_conversion_callback(update: Update, context: CallbackContext
         except Exception:
             pass
     finally:
-        # Limpiar archivos temporales
         try:
             if ruta_entrada and os.path.exists(ruta_entrada):
                 os.remove(ruta_entrada)
@@ -3403,19 +3290,17 @@ def start_telegram_bot():
     """Inicializa el bot y se mantiene en segundo plano de forma no bloqueante"""
     global telegram_bot_instance
     try:
-        # Suprimir logs de error de red inofensivos de telegram (Connection aborted, etc.)
         import logging
         logging.getLogger("telegram").setLevel(logging.CRITICAL)
-        
+
         if not TELEGRAM_TOKEN or not TELEGRAM_ALLOWED_ID:
             speak_and_wait("Señor, el bot de Telegram no tiene credenciales en el archivo punto env. Iniciando sin bot.")
             return
-            
+
         updater = Updater(TELEGRAM_TOKEN, use_context=True)
         dp = updater.dispatcher
         telegram_bot_instance = updater.bot
-        
-        # Asignar comandos rápidos
+
         dp.add_handler(CommandHandler("start", telegram_cmd_start))
         dp.add_handler(CommandHandler("hora", telegram_cmd_hora))
         dp.add_handler(CommandHandler("clima", telegram_cmd_clima))
@@ -3424,17 +3309,13 @@ def start_telegram_bot():
         dp.add_handler(CommandHandler("notas", telegram_cmd_notas))
         dp.add_handler(CommandHandler("agenda", telegram_cmd_agenda))
         dp.add_handler(CommandHandler("ayuda", telegram_cmd_ayuda))
-        
-        # Asignar manejo de multimedia y texto
+
         dp.add_handler(MessageHandler(Filters.text & ~Filters.command, telegram_handle_text))
         dp.add_handler(MessageHandler(Filters.voice, telegram_handle_voice))
         dp.add_handler(MessageHandler(Filters.photo, telegram_handle_photo))
         dp.add_handler(MessageHandler(Filters.document, telegram_handle_document))
-
-        # Handler de botones inline para el sistema de conversión de archivos
         dp.add_handler(CallbackQueryHandler(telegram_handle_conversion_callback, pattern=r'^conv_'))
-        
-        # Iniciar polling en background (propio de la librería)
+
         updater.start_polling()
         print("[Telegram] Bot de Telegram iniciado exitosamente en segundo plano.")
         
@@ -3446,7 +3327,7 @@ def start_telegram_bot():
 # VISOR DE GMAIL INTEGRADO
 # ==========================================
 
-# Buscar credentials.json considerando doble extensión accidental
+# Buscar credentials.json (soporta doble extensión accidental: credentials.json.json)
 _GMAIL_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 _GMAIL_CREDENTIALS = None
 for _cred_name in ["credentials.json", "credentials.json.json"]:
@@ -3522,7 +3403,6 @@ def _gmail_obtener_mensajes(service, max_results=20):
             asunto = headers.get("Subject", "(sin asunto)")
             fecha_raw = headers.get("Date", "")
 
-            # Extraer hora legible
             try:
                 import email.utils
                 parsed_date = email.utils.parsedate(fecha_raw)
@@ -3534,12 +3414,10 @@ def _gmail_obtener_mensajes(service, max_results=20):
             except Exception:
                 hora = fecha_raw[:16] if fecha_raw else ""
 
-            # Limpiar nombre del remitente (quitar email entre <>)
             remitente_clean = re.sub(r'<[^>]+>', '', remitente).strip().strip('"')
             if not remitente_clean:
                 remitente_clean = remitente
 
-            # Extraer cuerpo del correo
             cuerpo = _gmail_extraer_cuerpo(msg.get("payload", {}))
 
             mensajes.append({
@@ -3587,7 +3465,6 @@ def _gmail_extraer_cuerpo(payload):
     if texto_plano:
         return texto_plano
     if texto_html:
-        # Quitar tags HTML básicos
         limpio = re.sub(r'<[^>]+>', ' ', texto_html)
         limpio = re.sub(r'&nbsp;', ' ', limpio)
         limpio = re.sub(r'&amp;', '&', limpio)
@@ -3603,7 +3480,6 @@ def abrir_visor_gmail():
     """Abre la ventana gráfica del visor de Gmail con estética HUD sci-fi."""
     speak_and_wait("Abriendo el sistema de correo, señor.")
 
-    # Colores del HUD Jarvis
     COLOR_BG       = "#0a0a0a"
     COLOR_CYAN     = "#00e5ff"
     COLOR_AZUL     = "#0055ff"
@@ -3624,7 +3500,6 @@ def abrir_visor_gmail():
     win.configure(bg=COLOR_BG)
     win.resizable(True, True)
 
-    # ── Título ──────────────────────────────────────────────────────────
     frame_titulo = tk.Frame(win, bg=COLOR_BG)
     frame_titulo.pack(fill=tk.X, padx=15, pady=(12, 0))
 
@@ -3647,10 +3522,8 @@ def abrir_visor_gmail():
     )
     lbl_estado.pack(side=tk.RIGHT)
 
-    # Línea separadora
     tk.Frame(win, bg=COLOR_AZUL, height=1).pack(fill=tk.X, padx=15, pady=(4, 8))
 
-    # ── Botones superiores ───────────────────────────────────────────────
     frame_botones = tk.Frame(win, bg=COLOR_BG)
     frame_botones.pack(fill=tk.X, padx=15, pady=(0, 8))
 
@@ -3662,11 +3535,9 @@ def abrir_visor_gmail():
         btn.bind("<Enter>", lambda e: btn.configure(bg=COLOR_BTN_HOV))
         btn.bind("<Leave>", lambda e: btn.configure(bg=COLOR_BTN))
 
-    # ── Panel principal dividido ─────────────────────────────────────────
     frame_main = tk.Frame(win, bg=COLOR_BG)
     frame_main.pack(fill=tk.BOTH, expand=True, padx=15, pady=(0, 10))
 
-    # Panel izquierdo: lista de correos
     frame_izq = tk.Frame(frame_main, bg=COLOR_BORDE, bd=1)
     frame_izq.pack(side=tk.LEFT, fill=tk.BOTH, padx=(0, 8))
 
@@ -3680,7 +3551,6 @@ def abrir_visor_gmail():
     )
     lbl_lista_tit.pack(fill=tk.X)
 
-    # Listbox con scrollbar
     frame_lb = tk.Frame(frame_izq, bg=COLOR_BG)
     frame_lb.pack(fill=tk.BOTH, expand=True)
 
@@ -3706,7 +3576,6 @@ def abrir_visor_gmail():
     listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scrollbar_lista.config(command=listbox.yview)
 
-    # Panel derecho: cuerpo del correo
     frame_der = tk.Frame(frame_main, bg=COLOR_BORDE, bd=1)
     frame_der.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -3720,7 +3589,6 @@ def abrir_visor_gmail():
     )
     lbl_cuerpo_tit.pack(fill=tk.X)
 
-    # Asunto del correo seleccionado
     lbl_asunto = tk.Label(
         frame_der,
         text="",
@@ -3749,7 +3617,6 @@ def abrir_visor_gmail():
 
     tk.Frame(frame_der, bg=COLOR_AZUL, height=1).pack(fill=tk.X)
 
-    # ScrolledText para el cuerpo
     frame_cuerpo_scroll = tk.Frame(frame_der, bg=COLOR_BG)
     frame_cuerpo_scroll.pack(fill=tk.BOTH, expand=True)
 
@@ -3775,7 +3642,6 @@ def abrir_visor_gmail():
     scrollbar_cuerpo.config(command=txt_cuerpo.yview)
     txt_cuerpo.config(yscrollcommand=scrollbar_cuerpo.set)
 
-    # ── Funciones internas ───────────────────────────────────────────────
     def _mostrar_cuerpo(msg):
         """Muestra el correo seleccionado en el panel derecho."""
         estado_mensajes["seleccionado"] = msg
@@ -3872,12 +3738,10 @@ def abrir_visor_gmail():
             return
         asunto_voz = msg["asunto"] if msg["asunto"] else "sin asunto"
         cuerpo_voz = msg["cuerpo"] if msg["cuerpo"] else "sin contenido"
-        # Truncar para no leer correos kilométricos
-        cuerpo_voz = cuerpo_voz[:800]
+        cuerpo_voz = cuerpo_voz[:800]  # Truncar para no leer correos kilométricos
         texto_lectura = f"Correo de {msg['remitente']}. Asunto: {asunto_voz}. Contenido: {cuerpo_voz}"
         threading.Thread(target=speak_and_wait, args=(texto_lectura,), daemon=True).start()
 
-    # Crear botones ahora que las funciones están definidas
     btn_actualizar = tk.Button(frame_botones, text="🔄  ACTUALIZAR", command=_actualizar)
     _estilo_btn(btn_actualizar)
     btn_actualizar.pack(side=tk.LEFT, padx=(0, 8))
@@ -3886,7 +3750,6 @@ def abrir_visor_gmail():
     _estilo_btn(btn_leer)
     btn_leer.pack(side=tk.LEFT, padx=(0, 8))
 
-    # Iniciar carga
     _cargar_correos(primer_carga=True)
 
 
@@ -3894,23 +3757,13 @@ def abrir_visor_gmail():
 # ==========================================
 # MÓDULO: YOUTUBE → MP3 → GOOGLE DRIVE
 # ==========================================
-# Variables de entorno requeridas en .env:
-#   DRIVE_FOLDER_ID  → ID de la carpeta destino en Drive
-#   FFMPEG_PATH      → Ruta a ffmpeg.exe (opcional si está en PATH)
-# Credenciales: usa el mismo credentials.json del directorio
-# Token separado: token_drive.json (no sobreescribe el de Gmail)
-#
-# Dependencias:
-#   pip install yt-dlp google-api-python-client google-auth-oauthlib
-# ==========================================
 
 DRIVE_FOLDER_ID   = os.getenv("DRIVE_FOLDER_ID", "")
 FFMPEG_PATH       = os.getenv("FFMPEG_PATH", "")
 
-# Ruta a la carpeta temporal de descargas de Jarvis
 _YT_TEMP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jarvis_yt_temp")
 
-# Token de Drive separado del de Gmail para no invalidarlo
+# Token separado del de Gmail para no invalidarlo
 _DRIVE_TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "token_drive.json")
 _DRIVE_SCOPES     = ["https://www.googleapis.com/auth/drive.file"]
 
@@ -3932,7 +3785,6 @@ def _yt_obtener_drive_service():
             "Instala con: pip install google-api-python-client google-auth-oauthlib"
         )
 
-    # Buscar credentials.json (soporta doble extensión accidental)
     base_dir = os.path.dirname(os.path.abspath(__file__))
     cred_path = None
     for nombre in ["credentials.json", "credentials.json.json"]:
@@ -3949,14 +3801,12 @@ def _yt_obtener_drive_service():
 
     creds = None
 
-    # Intentar cargar token existente
     if os.path.exists(_DRIVE_TOKEN_PATH):
         try:
             creds = Credentials.from_authorized_user_file(_DRIVE_TOKEN_PATH, _DRIVE_SCOPES)
         except Exception:
             creds = None
 
-    # Refrescar o lanzar flujo OAuth si no hay credenciales válidas
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             try:
@@ -3992,7 +3842,6 @@ def _yt_descargar_mp3(url, carpeta_destino, on_status, noplaylist=True):
     # Plantilla de salida: título del video como nombre de archivo
     output_template = os.path.join(carpeta_destino, "%(title)s.%(ext)s")
 
-    # Hook de progreso de descarga: reporta % y velocidad en el log
     _ultimo_reporte = {"pct": -1}
 
     def _progress_hook(d):
@@ -4008,10 +3857,9 @@ def _yt_descargar_mp3(url, carpeta_destino, on_status, noplaylist=True):
             except Exception:
                 pass
         elif d.get("status") == "finished":
-            _ultimo_reporte["pct"] = -1   # reset para el siguiente video
+            _ultimo_reporte["pct"] = -1
             on_status("   [100%] Descarga completa — iniciando conversion FFmpeg...")
 
-    # Hook de postprocesado: reporta estado de la conversion FFmpeg
     def _postprocessor_hook(d):
         if d.get("status") == "started":
             nombre = os.path.basename(d.get("info_dict", {}).get("filepath", "") or "")
@@ -4020,18 +3868,15 @@ def _yt_descargar_mp3(url, carpeta_destino, on_status, noplaylist=True):
             on_status("   [FFmpeg] Conversion completada.")
 
     ydl_opts = {
-        # Cadena de formatos con fallback progresivo
         "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
         "outtmpl": output_template,
         "ignoreerrors": True,
         "quiet": True,
         "no_warnings": True,
-        # IMPORTANTE: noplaylist se recibe como parametro desde la UI
         "noplaylist": noplaylist,
         # En Windows, concurrent > 1 causa WinError 32 (archivo bloqueado por ffprobe)
         "concurrent_fragment_downloads": 1,
         "socket_timeout": 30,
-
         # Cliente Android: accede a streams de audio sin restricciones del cliente web
         "extractor_args": {
             "youtube": {
@@ -4063,14 +3908,13 @@ def _yt_descargar_mp3(url, carpeta_destino, on_status, noplaylist=True):
         on_status(f"⚠️  Error descargando {url[:60]}: {e}")
         return None
 
-    # Detectar el archivo MP3 recién creado
     archivos_despues = set(
         f for f in os.listdir(carpeta_destino) if f.endswith(".mp3")
     )
     nuevos = archivos_despues - archivos_antes
 
     if not nuevos:
-        # yt-dlp puede normalizar el nombre; buscar por modificación reciente
+        # yt-dlp puede normalizar el nombre; buscar el MP3 más reciente como fallback
         candidatos = sorted(
             [os.path.join(carpeta_destino, f) for f in os.listdir(carpeta_destino) if f.endswith(".mp3")],
             key=os.path.getmtime, reverse=True
@@ -4118,7 +3962,7 @@ def _yt_subir_a_drive(ruta_mp3, drive_service, folder_id, on_status):
 
         on_status(f"✅  Subido a Drive: {archivo.get('name', nombre)[:55]}")
 
-        # Liberar el handle del archivo abierto por MediaFileUpload y forzar recolección de basura
+        # Liberar handle de MediaFileUpload y forzar GC antes de borrar en Windows (evita WinError 32)
         try:
             del media
         except Exception:
@@ -4126,7 +3970,7 @@ def _yt_subir_a_drive(ruta_mp3, drive_service, folder_id, on_status):
         import gc
         gc.collect()
 
-        # Eliminar archivo temporal local con reintentos para Windows (WinError 32)
+        # Reintentos para Windows donde el archivo puede seguir bloqueado por otro proceso
         borrado = False
         for intento in range(5):
             try:
@@ -4154,7 +3998,6 @@ def _yt_existe_en_drive(nombre_mp3, drive_service, folder_id):
     de la carpeta de Drive indicada. Devuelve True si existe, False si no.
     """
     try:
-        # Escapar comillas simples en el nombre para la query
         nombre_seguro = nombre_mp3.replace("'", "\\'")  
         query = (
             f"name='{nombre_seguro}'"
@@ -4169,7 +4012,7 @@ def _yt_existe_en_drive(nombre_mp3, drive_service, folder_id):
         archivos = resultado.get("files", [])
         return len(archivos) > 0
     except Exception as e:
-        # Si falla la consulta, asumir que no existe (mejor subir duplicado que perder)
+        # Si falla la consulta, asumir que no existe para no perder la subida
         print(f"[Drive] Error verificando duplicado: {e}")
         return False
 
@@ -4197,7 +4040,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
         on_done()
         return
 
-    # Autenticar con Drive (puede abrir navegador la primera vez)
     on_status("\U0001f510 Autenticando con Google Drive...")
     try:
         drive_service = _yt_obtener_drive_service()
@@ -4257,7 +4099,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
             else:
                 on_status("   (No se pudo obtener titulo previo, descargando de todas formas...)")
 
-            # \u2500\u2500 Paso 3: Descargar y subir \u2500\u2500
             on_status("   [Solo video] Descargando...")
             ruta_mp3 = _yt_descargar_mp3(url, _YT_TEMP_DIR, on_status, noplaylist=True)
             if ruta_mp3:
@@ -4270,9 +4111,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
                 fallidos += 1
 
         else:
-            # \u2500\u2500 MODO PLAYLIST / MIX \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-            # Paso 1: extract_flat=True obtiene titulos e IDs de TODOS los videos
-            # de la playlist al instante, sin descargar streams ni congelarse.
             on_status("   Obteniendo lista de videos de la playlist...")
             entries = []
             try:
@@ -4294,7 +4132,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
                         if "entries" in info_flat:
                             entries = [e for e in info_flat["entries"] if e and e.get("id")]
                         else:
-                            # URL directa a un video suelto (no playlist real)
                             entries = [info_flat]
             except Exception as ex:
                 on_status(f"\u26a0\ufe0f  No se pudo leer la playlist: {ex}")
@@ -4307,7 +4144,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
 
             on_status(f"   \U0001f4cb {len(entries)} video(s) encontrados en la playlist.")
 
-            # Paso 2 + 3: Por cada video, verificar Drive y descargar solo si falta
             for j, entry in enumerate(entries, 1):
                 vid_id     = entry.get("id", "")
                 vid_titulo = (entry.get("title") or "").strip()
@@ -4329,7 +4165,7 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
                     on_status("      (Sin titulo, descargando de todas formas...)")
 
                 import time
-                time.sleep(2)  # Pausa para evitar rate limit (HTTP 429) de YouTube
+                time.sleep(2)
                 ruta_mp3 = _yt_descargar_mp3(vid_url, _YT_TEMP_DIR, on_status, noplaylist=True)
                 if ruta_mp3:
                     subido = _yt_subir_a_drive(ruta_mp3, drive_service, DRIVE_FOLDER_ID, on_status)
@@ -4340,16 +4176,14 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
                 else:
                     fallidos += 1
 
-        on_status("")  # Linea en blanco entre URLs del lote
+        on_status("")
 
-    # Limpiar carpeta temporal si quedo vacia
     try:
         if os.path.exists(_YT_TEMP_DIR) and not os.listdir(_YT_TEMP_DIR):
             os.rmdir(_YT_TEMP_DIR)
     except Exception:
         pass
 
-    # Resumen final
     resumen = f"\U0001f3c1 PROCESO COMPLETADO \u2014 {exitosos} exitoso(s), {fallidos} fallido(s)."
     on_status(resumen)
     on_done(titulos_procesados)
@@ -4357,13 +4191,6 @@ def _yt_procesar_batch(urls, on_status, on_done, noplaylist=True):
 
 
 def abrir_descargador_youtube():
-    """
-    Abre la ventana gráfica del módulo YouTube → MP3 → Google Drive.
-    Estética HUD sci-fi, idéntica al estilo del visor de Gmail de Jarvis.
-    """
-    speak_and_wait("Abriendo el descargador de YouTube a Drive, señor.")
-
-    # ── Paleta de colores (consistente con el resto de la GUI) ──
     COLOR_BG       = "#0a0a0a"
     COLOR_CYAN     = "#00e5ff"
     COLOR_AZUL     = "#0055ff"
@@ -4384,10 +4211,8 @@ def abrir_descargador_youtube():
     win.configure(bg=COLOR_BG)
     win.resizable(True, True)
 
-    # Estado interno de la ventana
     _estado = {"procesando": False}
 
-    # ── Título ──────────────────────────────────────────────────
     frame_titulo = tk.Frame(win, bg=COLOR_BG)
     frame_titulo.pack(fill=tk.X, padx=15, pady=(12, 0))
 
@@ -4405,14 +4230,12 @@ def abrir_descargador_youtube():
 
     tk.Frame(win, bg=COLOR_AZUL, height=1).pack(fill=tk.X, padx=15, pady=(4, 10))
 
-    # ── Instrucción ─────────────────────────────────────────────
     tk.Label(
         win,
         text="  Pega aquí las URLs de YouTube (una por línea):",
         font=FUENTE_LOG, bg=COLOR_BG, fg=COLOR_TEXTO, anchor="w"
     ).pack(fill=tk.X, padx=15)
 
-    # ── Opciones de descarga ─────────────────────────────────────
     frame_opciones = tk.Frame(win, bg=COLOR_BG)
     frame_opciones.pack(fill=tk.X, padx=15, pady=(0, 4))
 
@@ -4434,7 +4257,6 @@ def abrir_descargador_youtube():
         font=("Consolas", 8), bg=COLOR_BG, fg="#557799"
     ).pack(side=tk.LEFT)
 
-    # ── Área de texto para URLs ──────────────────────────────────
     frame_urls = tk.Frame(win, bg=COLOR_BORDE, bd=1)
     frame_urls.pack(fill=tk.BOTH, padx=15, pady=(4, 8), ipady=2)
 
@@ -4452,7 +4274,6 @@ def abrir_descargador_youtube():
     txt_urls.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scroll_urls.config(command=txt_urls.yview)
 
-    # Placeholder visual
     PLACEHOLDER = "https://www.youtube.com/watch?v=...\nhttps://www.youtube.com/watch?v=..."
 
     def _on_focus_in(e):
@@ -4470,7 +4291,6 @@ def abrir_descargador_youtube():
     txt_urls.bind("<FocusIn>", _on_focus_in)
     txt_urls.bind("<FocusOut>", _on_focus_out)
 
-    # ── Botones ──────────────────────────────────────────────────
     frame_botones = tk.Frame(win, bg=COLOR_BG)
     frame_botones.pack(fill=tk.X, padx=15, pady=(0, 8))
 
@@ -4507,7 +4327,6 @@ def abrir_descargador_youtube():
             _agregar_log("⚠️  No se detectaron URLs válidas.")
             return
 
-        # Bloquear UI durante el proceso
         _estado["procesando"] = True
         btn_procesar.configure(state=tk.DISABLED, bg="#002211")
         btn_limpiar.configure(state=tk.DISABLED)
@@ -4521,13 +4340,10 @@ def abrir_descargador_youtube():
         _agregar_log(f"   Carpeta temp: {_YT_TEMP_DIR}")
         _agregar_log("")
 
-        # ── Callbacks thread-safe usando win.after ──
         def status_callback(msg):
-            """Llamado desde el hilo secundario → redirige al hilo principal."""
             win.after(0, lambda m=msg: _agregar_log(m))
 
         def done_callback(titulos=None):
-            """Llamado desde el hilo secundario cuando termina el lote."""
             if titulos is None:
                 titulos = []
             def _on_done_ui():
@@ -4547,7 +4363,6 @@ def abrir_descargador_youtube():
                 speak_and_wait(msg)
             win.after(0, _on_done_ui)
 
-        # Lanzar hilo secundario (nunca bloquea la GUI)
         threading.Thread(
             target=_yt_procesar_batch,
             args=(urls, status_callback, done_callback),
@@ -4563,7 +4378,6 @@ def abrir_descargador_youtube():
     _estilo_btn(btn_limpiar, COLOR_BTN, COLOR_BTN_HOV)
     btn_limpiar.pack(side=tk.LEFT)
 
-    # Leyenda de carpeta Drive configurada
     folder_info = DRIVE_FOLDER_ID if (DRIVE_FOLDER_ID and DRIVE_FOLDER_ID != "TU_FOLDER_ID_AQUI") else "⚠️ NO CONFIGURADA — revisa .env"
     tk.Label(
         frame_botones,
@@ -4571,10 +4385,8 @@ def abrir_descargador_youtube():
         font=("Consolas", 8), bg=COLOR_BG, fg="#557799"
     ).pack(side=tk.RIGHT)
 
-    # ── Separador ────────────────────────────────────────────────
     tk.Frame(win, bg=COLOR_BORDE, height=1).pack(fill=tk.X, padx=15, pady=(0, 6))
 
-    # ── Log de estado ────────────────────────────────────────────
     tk.Label(
         win,
         text="  Log de actividad:",
@@ -4597,7 +4409,6 @@ def abrir_descargador_youtube():
     txt_log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scroll_log.config(command=txt_log.yview)
 
-    # Tags de color para distintos tipos de mensaje
     txt_log.tag_configure("ok",    foreground="#00ff88")
     txt_log.tag_configure("error", foreground="#ff4444")
     txt_log.tag_configure("warn",  foreground="#ffaa00")
@@ -4606,12 +4417,9 @@ def abrir_descargador_youtube():
     txt_log.tag_configure("normal",foreground=COLOR_TEXTO)
 
     def _agregar_log(msg):
-        """Inserta una línea en el widget de log con color automático según el contenido."""
         if not win.winfo_exists():
             return
         txt_log.configure(state=tk.NORMAL)
-
-        # Determinar tag de color
         m = msg.lower()
         if msg.startswith("✅") or "completado" in m or "exitoso" in m or "subido" in m:
             tag = "ok"
@@ -4627,10 +4435,9 @@ def abrir_descargador_youtube():
             tag = "normal"
 
         txt_log.insert(tk.END, msg + "\n", tag)
-        txt_log.see(tk.END)                 # auto-scroll al final
+        txt_log.see(tk.END)
         txt_log.configure(state=tk.DISABLED)
 
-    # Mensaje de bienvenida en el log
     _agregar_log("Sistema listo. Pega las URLs y pulsa ▶ PROCESAR URLS.")
     _agregar_log(f"Temp dir: {_YT_TEMP_DIR}")
     if not DRIVE_FOLDER_ID or DRIVE_FOLDER_ID == "TU_FOLDER_ID_AQUI":
@@ -4638,25 +4445,6 @@ def abrir_descargador_youtube():
 
 
 
-# ==========================================
-# MÓDULO: MODO SPOTIFY (REPRODUCTOR DESDE GOOGLE DRIVE)
-# ==========================================
-# Paleta de colores (imagen de referencia):
-#   Fondo ventana:   #0d0d0d  Negro casi puro
-#   Cards / paneles: #141414  Negro elevado
-#   Hover items:     #1e1e1e
-#   Item activo:     #1e2828  Tinte teal oscuro
-#   Acento cyan:     #00c8c8  "MODO SPOTIFY", barras EQ
-#   Teal suave:      #4fc4cf  Artista activo, descripciones
-#   Texto primario:  #ffffff
-#   Texto secundario:#8a8a8a
-#   Botón play:      #ffffff  Círculo blanco sólido
-#   Progreso fill:   #ffffff
-#   Progreso track:  #3a3a3a
-#   Bordes:          #2a2a2a
-# ==========================================
-
-# Inicializar mixer de pygame para reproducción de audio no bloqueante
 try:
     import pygame
     if not pygame.mixer.get_init():
@@ -4666,11 +4454,6 @@ except Exception as _pyg_e:
 
 
 def _spotify_listar_canciones_drive():
-    """
-    PARTE 1 - BACKEND:
-    Conecta con la API de Google Drive y obtiene la lista de archivos MP3
-    guardados en la carpeta configurada (DRIVE_FOLDER_ID).
-    """
     if not DRIVE_FOLDER_ID or DRIVE_FOLDER_ID == "TU_FOLDER_ID_AQUI":
         return []
     try:
@@ -4696,11 +4479,6 @@ def _spotify_listar_canciones_drive():
 
 
 def _spotify_extraer_id3_metadatos(buffer_mp3, nombre_archivo):
-    """
-    PARTE 1 - BACKEND:
-    Extrae el Título, Artista, Álbum, la imagen de Carátula (APIC/PIC) y la
-    duración de un MP3 en memoria (BytesIO), sin tocar el disco.
-    """
     titulo = artista = album = None
     cover_bytes = None
     duration_s = 0
@@ -4756,12 +4534,6 @@ def _spotify_extraer_id3_metadatos(buffer_mp3, nombre_archivo):
 
 
 def _spotify_cargar_y_reproducir(file_id, nombre_archivo, on_status, on_meta, on_done):
-    """
-    PARTE 1 - BACKEND:
-    Descarga el MP3 de Google Drive directo a un buffer en memoria (BytesIO),
-    extrae sus etiquetas ID3 y lo reproduce con pygame.mixer en un hilo secundario.
-    No escribe ningún archivo a disco en ningún momento.
-    """
     def _worker():
         try:
             on_status(f"Descargando: {nombre_archivo[:35]}...")
@@ -4787,8 +4559,6 @@ def _spotify_cargar_y_reproducir(file_id, nombre_archivo, on_status, on_meta, on
                 pygame.mixer.init()
             pygame.mixer.music.stop()
             buffer.seek(0)
-            # Mantener el buffer vivo en memoria mientras pygame lo transmite
-            # (pygame streamea el audio, no lo carga todo de una vez)
             _spotify_current_buffer["buf"] = buffer
             pygame.mixer.music.load(buffer, "mp3")
             pygame.mixer.music.play()
@@ -4802,21 +4572,13 @@ def _spotify_cargar_y_reproducir(file_id, nombre_archivo, on_status, on_meta, on
 
 
 _spotify_win = {"ref": None}
-_spotify_current_buffer = {"buf": None}  # mantiene vivo el BytesIO mientras pygame reproduce (evita que el GC lo libere)
+_spotify_current_buffer = {"buf": None}
 
-
-# ════════════════════════════════════════════════════════════════
-# BACKEND DE PLAYLISTS — Drive JSON en carpeta "Jarvis Playlists"
-# ════════════════════════════════════════════════════════════════
 
 PLAYLISTS_FOLDER_NAME = "Jarvis Playlists"
 
 
 def _pl_obtener_folder_id(drive_service):
-    """
-    Obtiene (o crea) la carpeta 'Jarvis Playlists' en Drive.
-    Devuelve el folder_id como string.
-    """
     query = (
         f"name='{PLAYLISTS_FOLDER_NAME}' "
         "and mimeType='application/vnd.google-apps.folder' "
@@ -4826,7 +4588,6 @@ def _pl_obtener_folder_id(drive_service):
     files = res.get("files", [])
     if files:
         return files[0]["id"]
-    # Crear la carpeta si no existe
     meta = {
         "name": PLAYLISTS_FOLDER_NAME,
         "mimeType": "application/vnd.google-apps.folder"
@@ -4836,10 +4597,6 @@ def _pl_obtener_folder_id(drive_service):
 
 
 def _pl_listar(drive_service):
-    """
-    Lista todas las playlists existentes en 'Jarvis Playlists'.
-    Devuelve lista de dicts: [{id, name, songs: [{id, name}, ...]}]
-    """
     import json
     folder_id = _pl_obtener_folder_id(drive_service)
     query = (
@@ -4874,12 +4631,6 @@ def _pl_listar(drive_service):
 
 
 def _pl_guardar(drive_service, playlist_id, playlist_name, songs):
-    """
-    Guarda (crea o actualiza) una playlist en Drive.
-    - playlist_id=None  → crea nueva
-    - playlist_id=str   → actualiza existente
-    Devuelve el file_id del JSON guardado.
-    """
     import json, io
     from googleapiclient.http import MediaIoBaseUpload
     data = json.dumps({"name": playlist_name, "songs": songs}, ensure_ascii=False, indent=2)
@@ -4889,13 +4640,11 @@ def _pl_guardar(drive_service, playlist_id, playlist_name, songs):
         resumable=False
     )
     if playlist_id:
-        # Actualizar existente
         drive_service.files().update(
             fileId=playlist_id, media_body=media
         ).execute()
         return playlist_id
     else:
-        # Crear nuevo
         folder_id = _pl_obtener_folder_id(drive_service)
         meta = {
             "name":    f"{playlist_name}.json",
@@ -4908,7 +4657,6 @@ def _pl_guardar(drive_service, playlist_id, playlist_name, songs):
 
 
 def _pl_eliminar(drive_service, playlist_id):
-    """Mueve al trash una playlist por su file_id."""
     drive_service.files().update(
         fileId=playlist_id,
         body={"trashed": True}
@@ -4916,16 +4664,6 @@ def _pl_eliminar(drive_service, playlist_id):
 
 
 def abrir_modo_spotify():
-    """
-    PARTE 2 - FRONTEND:
-    Abre el reproductor 'Modo Spotify' como ventana Toplevel independiente.
-    Diseño de 3 columnas fiel a la imagen de referencia:
-      - Izquierda: Playlist con canvas personalizado (thumbnail + hover)
-      - Centro:    Ecualizador animado, titulo, controles, barra de progreso
-      - Derecha:   Portada del album (desde tags ID3) e info del artista
-    El HUD principal de Jarvis permanece visible y funcional en paralelo.
-    """
-    # Si ya esta abierta, traer al frente
     if _spotify_win.get("ref") and _spotify_win["ref"].winfo_exists():
         _spotify_win["ref"].lift()
         _spotify_win["ref"].focus_force()
@@ -4933,26 +4671,23 @@ def abrir_modo_spotify():
 
     speak_and_wait("Activando el reproductor, senyor.")
 
-    # ── PALETA DE COLORES: NEGRO / BORGOÑA / BLANCO ────────────────────
-    BG        = "#000000"   # Negro puro — fondo de la ventana
-    CARD      = "#0a0005"   # Negro muy oscuro con leve calor — cards/paneles
-    HOVER     = "#1a0008"   # Hover items — tinte borgoña muy oscuro
-    ACTIVE_BG = "#3d000f"   # Item activo — borgoña oscuro
-    ACCENT    = "#6D001A"   # Borgoña puro — acentos principales
-    TEAL      = "#8B0021"   # Borgoña claro — artista activo, descripciones
-    WHITE     = "#ffffff"   # Blanco puro — texto primario, boton play
-    GRAY      = "#aaaaaa"   # Gris — texto secundario
-    MUTED     = "#666666"   # Gris muted — labels pequenos, footer
-    BORDER    = "#2d0010"   # Borde — borgoña muy oscuro
-    PROG_BG   = "#1a0008"   # Track de barras de progreso — oscuro borgoña
-    PROG_FG   = "#6D001A"   # Fill de barras — borgoña
+    BG        = "#000000"
+    CARD      = "#0a0005"
+    HOVER     = "#1a0008"
+    ACTIVE_BG = "#3d000f"
+    ACCENT    = "#6D001A"
+    TEAL      = "#8B0021"
+    WHITE     = "#ffffff"
+    GRAY      = "#aaaaaa"
+    MUTED     = "#666666"
+    BORDER    = "#2d0010"
+    PROG_BG   = "#1a0008"
+    PROG_FG   = "#6D001A"
 
     WIN_W, WIN_H = 1100, 620
     LEFT_W   = 290
     RIGHT_W  = 320
-    # CENTER_W = WIN_W - LEFT_W - RIGHT_W  # ~490px, expandido por pack
 
-    # ── VENTANA TOPLEVEL ─────────────────────────────────────────────
     win = tk.Toplevel(root)
     win.title("JARVIS REPRODUCTOR")
     win.geometry(f"{WIN_W}x{WIN_H}")
@@ -4962,7 +4697,6 @@ def abrir_modo_spotify():
     win.wm_attributes("-topmost", True)
     _spotify_win["ref"] = win
 
-    # Arrastre de la ventana
     _drag = {"x": 0, "y": 0}
     def _drag_start(e):
         _drag["x"] = e.x_root
@@ -4974,48 +4708,43 @@ def abrir_modo_spotify():
         _drag["x"] = e.x_root
         _drag["y"] = e.y_root
 
-    # Estado interno del reproductor
     _state = {
-        "canciones":   [],     # Lista completa de archivos Drive
-        "filtradas":   [],     # Lista filtrada por busqueda
-        "index":       -1,     # Indice de la cancion actual
-        "playing":     False,  # Esta reproduciendo?
-        "shuffle":     False,  # Modo aleatorio
-        "duration_s":  0,      # Duracion en segundos
-        "cover_photo": None,   # Referencia PhotoImage (evitar GC)
-        "eq_bars":     [],     # IDs de rectangulos del ecualizador
-        "eq_active":   False,  # Animar ecualizador al maximo?
-        "autoplay_id": None,   # after ID para autoplay
-        "prog_id":     None,   # after ID para barra de progreso
-        "eq_id":       None,   # after ID para animacion EQ
-        "dot_id":      None,   # after ID para parpadeo del punto
-        "mini_win":    None,   # Referencia a la ventana mini circulo
-        "poll_id":     None,   # after ID para auto-refresh de la playlist
-        "last_ids":    set(),  # Set de IDs conocidos (detecta cambios)
-        "seek_offset":     0.0,  # Segundos ya reproducidos antes del tramo actual (por seeks/pausas)
-        "play_started_at": 0.0,  # time.time() de cuando empezo a sonar el tramo actual
-        "gen":             0,    # Contador de generacion: invalida callbacks de cargas obsoletas
-        "playlists":       [],   # Lista de playlists cargadas [{id, name, songs}]
-        "pl_activa":       None, # Dict de la playlist activa, o None = "Todas las canciones"
-        "pl_activa_songs": [],   # Copia local de canciones de la playlist activa (fuente de verdad para reproduccion)
+        "canciones":   [],
+        "filtradas":   [],
+        "index":       -1,
+        "playing":     False,
+        "shuffle":     False,
+        "duration_s":  0,
+        "cover_photo": None,
+        "eq_bars":     [],
+        "eq_active":   False,
+        "autoplay_id": None,
+        "prog_id":     None,
+        "eq_id":       None,
+        "dot_id":      None,
+        "mini_win":    None,
+        "poll_id":     None,
+        "last_ids":    set(),
+        "seek_offset":     0.0,
+        "play_started_at": 0.0,
+        "gen":             0,
+        "playlists":       [],
+        "pl_activa":       None,
+        "pl_activa_songs": [],
     }
 
-    # ── CIERRE LIMPIO ────────────────────────────────────────────────
     def _cerrar():
-        # Destruir mini circulo si existe
         try:
             if _state["mini_win"] and _state["mini_win"].winfo_exists():
                 _state["mini_win"].destroy()
                 _state["mini_win"] = None
         except Exception:
             pass
-        # Restaurar HUD principal de Jarvis si estaba oculto
         try:
             if root.state() == "withdrawn":
                 root.deiconify()
         except Exception:
             pass
-        # Detener audio y cancelar animaciones
         try:
             import pygame
             if pygame.mixer.get_init():
@@ -5033,17 +4762,10 @@ def abrir_modo_spotify():
 
     win.protocol("WM_DELETE_WINDOW", _cerrar)
 
-    # ── MODO SEGUNDO PLANO — Mini Circulo Flotante ────────────────────
     def _crear_mini_circulo():
-        """
-        Crea una ventana flotante circular minimalista 100% transparente.
-        Solo se ven: borde borgoña, barras EQ, nombre de canción y controles.
-        Doble clic -> restaurar reproductor completo.
-        """
-        MINI_TRANS = "#000001"      # Color clave para transparencia total
-        MINI_R     = 55             # Radio del circulo
+        MINI_TRANS = "#000001"
+        MINI_R     = 55
         MINI_W     = (MINI_R + 6) * 2
-        # Altura: círculo + nombre canción + controles + hint
         MINI_H     = MINI_R * 2 + 12 + 18 + 22 + 16
 
         mw = tk.Toplevel(root)
@@ -5054,7 +4776,6 @@ def abrir_modo_spotify():
         mw.geometry(f"{MINI_W}x{MINI_H}")
         _state["mini_win"] = mw
 
-        # Posicionar en esquina inferior derecha de la pantalla
         sw = mw.winfo_screenwidth()
         sh = mw.winfo_screenheight()
         mw.geometry(f"+{sw - MINI_W - 30}+{sh - MINI_H - 60}")
@@ -5066,16 +4787,13 @@ def abrir_modo_spotify():
         cx = MINI_W // 2
         cy = MINI_R + 6
 
-        # Solo el borde borgoña — interior TRANSPARENTE (MINI_TRANS, no negro)
         cv_m.create_oval(cx - MINI_R - 4, cy - MINI_R - 4,
                          cx + MINI_R + 4, cy + MINI_R + 4,
                          fill=MINI_TRANS, outline="#6D001A", width=2)
-        # Círculo interior — también transparente, solo borde sutil
         cv_m.create_oval(cx - MINI_R, cy - MINI_R,
                          cx + MINI_R, cy + MINI_R,
                          fill=MINI_TRANS, outline="#3d000f", width=1)
 
-        # Barras EQ mini (9 barras centradas)
         MINI_NB = 9
         MINI_BW = 4
         MINI_BG = 3
@@ -5088,7 +4806,6 @@ def abrir_modo_spotify():
                                          fill="#6D001A", outline="")
             mini_bars.append(bid)
 
-        # Nombre de la cancion actual (truncado) — sin fondo
         song_short = ""
         if 0 <= _state["index"] < len(_state["filtradas"]):
             nm = _state["filtradas"][_state["index"]].get("name", "").replace(".mp3", "")
@@ -5106,7 +4823,6 @@ def abrir_modo_spotify():
                                      text="doble clic para abrir",
                                      font=("Consolas", 7), fill="#444444")
 
-        # Arrastre del mini circulo
         _drag_m = {"x": 0, "y": 0}
         def _md_start(e): _drag_m["x"] = e.x_root; _drag_m["y"] = e.y_root
         def _md_move(e):
@@ -5116,10 +4832,8 @@ def abrir_modo_spotify():
         cv_m.bind("<ButtonPress-1>", _md_start)
         cv_m.bind("<B1-Motion>",    _md_move)
 
-        # Doble clic para restaurar
         cv_m.bind("<Double-Button-1>", lambda e: _restaurar())
 
-        # Actualizar nombre de cancion si cambia
         def _sync_mini_song():
             if not mw.winfo_exists(): return
             if 0 <= _state["index"] < len(_state["filtradas"]):
@@ -5130,7 +4844,6 @@ def abrir_modo_spotify():
             mw.after(2000, _sync_mini_song)
         _sync_mini_song()
 
-        # Animacion EQ del mini circulo
         def _mini_eq():
             if not mw.winfo_exists(): return
             MAX_H = MINI_R - 14
@@ -5152,7 +4865,6 @@ def abrir_modo_spotify():
             mw.after(80, _mini_eq)
         _mini_eq()
 
-        # Controles debajo del círculo — sin fondos, solo símbolos
         CTRL_FG = "#6D001A"
         CTRL_HV = "#cc0033"
 
@@ -5178,7 +4890,6 @@ def abrir_modo_spotify():
                 lambda e: action())
 
         def _mini_toggle():
-            """Play/pause desde el mini círculo; actualiza el ícono en tiempo real."""
             _toggle_play()
             if mw.winfo_exists():
                 cv_m.itemconfig(btn_play_m,
@@ -5189,21 +4900,17 @@ def abrir_modo_spotify():
         _mini_btn(btn_next_m, _siguiente)
 
     def _minimizar():
-        """Oculta el reproductor completo y muestra solo el mini circulo."""
-        win.withdraw()         # Ocultar ventana del reproductor
-        root.withdraw()        # Ocultar HUD principal de Jarvis
-        _crear_mini_circulo()  # Mostrar mini circulo flotante
+        win.withdraw()
+        root.withdraw()
+        _crear_mini_circulo()
 
     def _restaurar():
-        """Restaura el reproductor completo desde el mini circulo."""
-        # Destruir el mini circulo
         try:
             if _state["mini_win"] and _state["mini_win"].winfo_exists():
                 _state["mini_win"].destroy()
                 _state["mini_win"] = None
         except Exception:
             pass
-        # Restaurar HUD y reproductor
         try:
             root.deiconify()
         except Exception:
@@ -5212,9 +4919,6 @@ def abrir_modo_spotify():
         win.lift()
         win.focus_force()
 
-    # ════════════════════════════════════════════════════════════════
-    # BARRA DE TITULO PERSONALIZADA
-    # ════════════════════════════════════════════════════════════════
     frame_titlebar = tk.Frame(win, bg=BG, height=56)
     frame_titlebar.pack(fill=tk.X, side=tk.TOP)
     frame_titlebar.pack_propagate(False)
@@ -5226,13 +4930,11 @@ def abrir_modo_spotify():
     tk.Label(frame_titlebar, text="Jarvis Audio",
              font=("Consolas", 16, "bold"), bg=BG, fg=WHITE).place(x=20, y=24)
 
-    # Badge "Online"
     frame_badge = tk.Frame(frame_titlebar, bg=BORDER, padx=1, pady=1)
     frame_badge.place(relx=1.0, x=-58, y=20, anchor="ne")
     tk.Label(frame_badge, text=" Online ",
              font=("Consolas", 9), bg=BG, fg=GRAY, padx=5, pady=2).pack()
 
-    # Boton cerrar
     btn_cerrar = tk.Label(frame_titlebar, text="x",
                           font=("Consolas", 13), bg=BG, fg=MUTED, cursor="hand2")
     btn_cerrar.place(relx=1.0, x=-18, y=20, anchor="ne")
@@ -5240,7 +4942,6 @@ def abrir_modo_spotify():
     btn_cerrar.bind("<Enter>",    lambda e: btn_cerrar.configure(fg=WHITE))
     btn_cerrar.bind("<Leave>",    lambda e: btn_cerrar.configure(fg=MUTED))
 
-    # Boton minimizar (segundo plano)
     btn_min = tk.Label(frame_titlebar, text="_",
                        font=("Consolas", 13), bg=BG, fg=MUTED, cursor="hand2")
     btn_min.place(relx=1.0, x=-44, y=20, anchor="ne")
@@ -5248,23 +4949,15 @@ def abrir_modo_spotify():
     btn_min.bind("<Enter>",    lambda e: btn_min.configure(fg=ACCENT))
     btn_min.bind("<Leave>",    lambda e: btn_min.configure(fg=MUTED))
 
-    # Separador
     tk.Frame(win, bg=BORDER, height=1).pack(fill=tk.X)
 
-    # ════════════════════════════════════════════════════════════════
-    # CONTENEDOR PRINCIPAL — 3 columnas
-    # ════════════════════════════════════════════════════════════════
     frame_body = tk.Frame(win, bg=BG)
     frame_body.pack(fill=tk.BOTH, expand=True)
 
-    # ──────────────────────────────────────────────────────────────
-    # PANEL IZQUIERDO — Playlist + lista de canciones
-    # ──────────────────────────────────────────────────────────────
     frame_left = tk.Frame(frame_body, bg=CARD, width=LEFT_W)
     frame_left.pack(side=tk.LEFT, fill=tk.Y)
     frame_left.pack_propagate(False)
 
-    # Header de playlist — ≡ abre menú de playlists
     frame_pl_hdr = tk.Frame(frame_left, bg=CARD)
     frame_pl_hdr.pack(fill=tk.X, padx=14, pady=(16, 10))
 
@@ -5286,7 +4979,6 @@ def abrir_modo_spotify():
 
     tk.Frame(frame_left, bg=BORDER, height=1).pack(fill=tk.X, padx=14)
 
-    # Canvas + scrollbar para la lista
     frame_list_wrap = tk.Frame(frame_left, bg=CARD)
     frame_list_wrap.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
 
@@ -5306,7 +4998,6 @@ def abrir_modo_spotify():
         lambda e: canvas_songs.yview_scroll(-1 * (e.delta // 120), "units")
     )
 
-    # Campo de busqueda
     frame_search = tk.Frame(frame_left, bg=CARD)
     frame_search.pack(fill=tk.X, padx=14, pady=(4, 12))
     tk.Label(frame_search, text="?", font=("Consolas", 9),
@@ -5316,13 +5007,9 @@ def abrir_modo_spotify():
                             insertbackground=WHITE, relief=tk.FLAT, bd=4)
     entry_search.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
 
-    # ──────────────────────────────────────────────────────────────
-    # PANEL CENTRAL — Ecualizador + titulo + controles
-    # ──────────────────────────────────────────────────────────────
     frame_center = tk.Frame(frame_body, bg=BG)
     frame_center.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-    # Indicador "* JARVIS"
     frame_ind = tk.Frame(frame_center, bg=BG)
     frame_ind.pack(pady=(16, 0))
     lbl_dot = tk.Label(frame_ind, text="*", font=("Consolas", 8), bg=BG, fg=ACCENT)
@@ -5330,7 +5017,6 @@ def abrir_modo_spotify():
     tk.Label(frame_ind, text=" JARVIS", font=("Consolas", 9),
              bg=BG, fg=GRAY).pack(side=tk.LEFT)
 
-    # Canvas del ecualizador (240x240)
     EQ_SIZE  = 240
     N_BARS   = 20
     BAR_W    = 5
@@ -5343,13 +5029,11 @@ def abrir_modo_spotify():
                           bg=BG, highlightthickness=0)
     canvas_eq.pack(pady=(8, 0))
 
-    # Circulos decorativos (punteados)
     canvas_eq.create_oval(6, 6, EQ_SIZE - 6, EQ_SIZE - 6,
                           outline="#2d0010", width=1, dash=(4, 9))
     canvas_eq.create_oval(20, 20, EQ_SIZE - 20, EQ_SIZE - 20,
                           outline="#1a0008", width=1)
 
-    # Barras del ecualizador (inicialmente planas)
     for _bi in range(N_BARS):
         _bx = bar_x0 + _bi * (BAR_W + BAR_GAP)
         _bid = canvas_eq.create_rectangle(
@@ -5358,12 +5042,10 @@ def abrir_modo_spotify():
         )
         _state["eq_bars"].append(_bid)
 
-    # Label de estado en el centro del circulo
     lbl_eq_state = tk.Label(canvas_eq, text="EN ESPERA",
                             font=("Consolas", 9), bg=BG, fg=MUTED)
     canvas_eq.create_window(EQ_SIZE // 2, EQ_SIZE - 44, window=lbl_eq_state)
 
-    # Titulo de la cancion activa
     lbl_title_main = tk.Label(frame_center, text="",
                               font=("Consolas", 21, "bold"),
                               bg=BG, fg=WHITE,
@@ -5374,9 +5056,6 @@ def abrir_modo_spotify():
                                font=("Consolas", 12), bg=BG, fg=GRAY)
     lbl_artist_main.pack()
 
-    # Boton "Hablar con Jarvis" eliminado — se usa la palabra clave de voz
-
-    # Barra de progreso
     PROG_W = 400
     frame_prog = tk.Frame(frame_center, bg=BG)
     frame_prog.pack(pady=(16, 0))
@@ -5396,12 +5075,10 @@ def abrir_modo_spotify():
                        bg=BG, fg=GRAY, width=4, anchor="w")
     lbl_tot.pack(side=tk.LEFT)
 
-    # Fila de controles
     frame_ctrl = tk.Frame(frame_center, bg=BG)
     frame_ctrl.pack(pady=(10, 0))
 
     def _ctrl_lbl(parent, text, size=14):
-        """Label-boton de control con efecto hover."""
         lbl = tk.Label(parent, text=text, font=("Consolas", size),
                        bg=BG, fg=GRAY, cursor="hand2")
         lbl.pack(side=tk.LEFT, padx=7)
@@ -5409,11 +5086,10 @@ def abrir_modo_spotify():
         lbl.bind("<Leave>", lambda e, w=lbl: w.configure(fg=GRAY))
         return lbl
 
-    btn_like    = _ctrl_lbl(frame_ctrl, "o")       # like
-    lbl_shuffle = _ctrl_lbl(frame_ctrl, "~")       # shuffle
-    btn_prev_c  = _ctrl_lbl(frame_ctrl, "|<")      # anterior
+    btn_like    = _ctrl_lbl(frame_ctrl, "o")
+    lbl_shuffle = _ctrl_lbl(frame_ctrl, "~")
+    btn_prev_c  = _ctrl_lbl(frame_ctrl, "|<")
 
-    # Boton Play / Pause — circulo blanco
     PLAY_R = 22
     frame_play_w = tk.Frame(frame_ctrl, bg=BG)
     frame_play_w.pack(side=tk.LEFT, padx=7)
@@ -5424,10 +5100,9 @@ def abrir_modo_spotify():
     play_icon = cv_play.create_text(PLAY_R, PLAY_R, text=">",
                                     font=("Consolas", 13), fill=BG)
 
-    btn_next_c  = _ctrl_lbl(frame_ctrl, ">|")      # siguiente
-    btn_rep_c   = _ctrl_lbl(frame_ctrl, "@")       # repeat
+    btn_next_c  = _ctrl_lbl(frame_ctrl, ">|")
+    btn_rep_c   = _ctrl_lbl(frame_ctrl, "@")
 
-    # Volumen
     tk.Label(frame_ctrl, text="(v)", font=("Consolas", 11),
              bg=BG, fg=GRAY).pack(side=tk.LEFT, padx=(8, 2))
 
@@ -5439,7 +5114,6 @@ def abrir_modo_spotify():
     _vf0 = int(VOL_W * 0.8)
     cvvol_fill = cv_vol.create_rectangle(0, 6, _vf0, 10, fill=PROG_FG, outline="")
     cvvol_dot  = cv_vol.create_oval(_vf0 - 4, 4, _vf0 + 8, 12, fill=PROG_FG, outline="")
-    # Fix 6: sincronizar volumen real con la posicion visual inicial (80%)
     try:
         import pygame as _pg_vol
         if _pg_vol.mixer.get_init():
@@ -5447,13 +5121,9 @@ def abrir_modo_spotify():
     except Exception:
         pass
 
-    # Footer
     tk.Label(frame_center, text="  Reproduciendo en Jarvis Speaker",
              font=("Consolas", 8), bg=BG, fg=MUTED).pack(pady=(10, 0))
 
-    # ──────────────────────────────────────────────────────────────
-    # PANEL DERECHO — Portada del album + info artista
-    # ──────────────────────────────────────────────────────────────
     frame_right = tk.Frame(frame_body, bg=CARD, width=RIGHT_W)
     frame_right.pack(side=tk.LEFT, fill=tk.Y)
     frame_right.pack_propagate(False)
@@ -5463,18 +5133,16 @@ def abrir_modo_spotify():
                              bg="#000000", highlightthickness=0)
     canvas_cover.pack(padx=18, pady=(20, 0))
 
-    # Placeholder: gradiente borgoña oscuro (Negro → Borgoña)
     for _ci in range(COVER_S):
         _t = _ci / COVER_S
-        _r = int(0  + _t * 109)   # 0 → 109 (R de #6D001A)
-        _g = int(0  + _t * 0)     # mantener en 0
-        _b = int(0  + _t * 26)    # 0 → 26  (B de #6D001A)
+        _r = int(_t * 109)
+        _g = 0
+        _b = int(_t * 26)
         canvas_cover.create_line(0, _ci, COVER_S, _ci,
                                  fill=f"#{_r:02x}{_g:02x}{_b:02x}")
     canvas_cover.create_text(COVER_S // 2, COVER_S // 2, text="J",
                              font=("Consolas", 52), fill="#3d000f")
 
-    # Info del album
     fr_alb = tk.Frame(frame_right, bg=CARD)
     fr_alb.pack(fill=tk.X, padx=18, pady=(14, 0))
     tk.Label(fr_alb, text="ALBUM", font=("Consolas", 8, "bold"),
@@ -5488,7 +5156,6 @@ def abrir_modo_spotify():
 
     tk.Frame(frame_right, bg=BORDER, height=1).pack(fill=tk.X, padx=18, pady=12)
 
-    # Info del artista
     fr_art = tk.Frame(frame_right, bg=CARD)
     fr_art.pack(fill=tk.X, padx=18)
     tk.Label(fr_art, text="CANTANTE", font=("Consolas", 8, "bold"),
@@ -5516,11 +5183,6 @@ def abrir_modo_spotify():
     )
     lbl_artist_desc.pack(anchor="w", padx=18, pady=(10, 0))
 
-    # ════════════════════════════════════════════════════════════════
-    # ANIMACIONES
-    # ════════════════════════════════════════════════════════════════
-
-    # Parpadeo del punto "* JARVIS"
     _blink_on = [True]
     def _blink_dot():
         if not win.winfo_exists(): return
@@ -5529,7 +5191,6 @@ def abrir_modo_spotify():
         _state["dot_id"] = win.after(600, _blink_dot)
     _blink_dot()
 
-    # Animacion del ecualizador (80 ms / frame)
     def _animate_eq():
         if not win.winfo_exists(): return
         bars = _state["eq_bars"]
@@ -5538,7 +5199,6 @@ def abrir_modo_spotify():
                 h  = random.randint(10, 78)
                 bx = bar_x0 + i * (BAR_W + BAR_GAP)
                 canvas_eq.coords(bid, bx, center_ey - h + 4, bx + BAR_W, center_ey + 4)
-                # Color: mas alto = mas brillante (interpolacion cyan)
                 gv = int(100 + (h / 78.0) * 100)
                 bv = int(100 + (h / 78.0) * 100)
                 canvas_eq.itemconfig(bid, fill=f"#00{min(gv,255):02x}{min(bv,255):02x}")
@@ -5550,10 +5210,6 @@ def abrir_modo_spotify():
                 canvas_eq.itemconfig(bid, fill="#1a0008")
         _state["eq_id"] = win.after(80, _animate_eq)
     _animate_eq()
-
-    # ════════════════════════════════════════════════════════════════
-    # LOGICA DEL REPRODUCTOR
-    # ════════════════════════════════════════════════════════════════
 
     def _fmt(sec):
         s = max(0, int(sec))
@@ -5576,22 +5232,12 @@ def abrir_modo_spotify():
     _update_progress()
 
     def _monitor_autoplay():
-        """Avanza a la siguiente cancion cuando termina la actual.
-        Combina dos metodos:
-          1) Posicion calculada >= duracion ID3 (detecta fin en el caso normal).
-          2) get_busy()==False con playing==True (detecta MP3 VBR cuya duracion
-             ID3 es mayor que la real: el audio para antes de que pos alcance
-             duration_s).
-        """
         if not win.winfo_exists(): return
         try:
             if _state["playing"] and _state["duration_s"] > 0:
                 import pygame as _pg_mon
                 pos = _state["seek_offset"] + (time.time() - _state["play_started_at"])
-                # Metodo 1: posicion supera duracion ID3
                 fin_por_pos = pos >= _state["duration_s"]
-                # Metodo 2: pygame ya no reproduce pero playing==True
-                #   (solo se activa si pos > 2s para no disparar durante carga)
                 fin_por_busy = (
                     _pg_mon.mixer.get_init()
                     and not _pg_mon.mixer.music.get_busy()
@@ -5618,7 +5264,6 @@ def abrir_modo_spotify():
         lista = _state["filtradas"]
         if not lista or not (0 <= idx < len(lista)): return
         _state["index"] = idx
-        # Incrementar generacion para invalidar _on_done de cualquier carga anterior
         _state["gen"] += 1
         _redibujar_lista()
         item = lista[idx]
@@ -5628,28 +5273,24 @@ def abrir_modo_spotify():
         _my_gen = _state["gen"]
 
         def _on_st(msg):
-            # Fix 5: ignorar mensajes de estado de cargas anteriores
             if _state["gen"] != _my_gen:
                 return
             if win.winfo_exists():
                 win.after(0, lambda m=msg: lbl_eq_state.configure(text=m[:38]))
 
         def _on_meta(meta):
-            # Fix 5: ignorar metadatos de cargas anteriores
             if _state["gen"] != _my_gen:
                 return
             def _ui():
                 if not win.winfo_exists(): return
-                if _state["gen"] != _my_gen: return  # doble check en hilo UI
+                if _state["gen"] != _my_gen: return
                 lbl_title_main.configure(text=meta.get("title", "Sin titulo"))
                 lbl_artist_main.configure(text=meta.get("artist", "Artista Desconocido"))
                 lbl_album_name.configure(text=meta.get("album", "Google Drive"))
                 lbl_album_det.configure(text="Google Drive")
                 lbl_artist_right.configure(text=meta.get("artist", "-"))
-                # Duracion (ya viene calculada en memoria junto con el resto de metadatos ID3)
                 _state["duration_s"] = meta.get("duration_s", 0)
                 lbl_tot.configure(text=_fmt(_state["duration_s"]))
-                # Portada del album desde bytes ID3
                 cb = meta.get("cover_bytes")
                 if cb:
                     try:
@@ -5659,15 +5300,14 @@ def abrir_modo_spotify():
                             (COVER_S, COVER_S), Image.LANCZOS
                         )
                         photo = ImageTk.PhotoImage(img)
-                        _state["cover_photo"] = photo   # evitar GC
+                        _state["cover_photo"] = photo
                         canvas_cover.delete("all")
                         canvas_cover.create_image(0, 0, anchor="nw", image=photo)
                     except Exception:
-                        pass    # Mantiene el placeholder si PIL falla
+                        pass
             win.after(0, _ui)
 
         def _on_done():
-            # Si la generacion cambio (por un seek o nueva cancion), ignorar este callback
             if _state["gen"] != _my_gen:
                 return
             _state["seek_offset"] = 0.0
@@ -5683,7 +5323,6 @@ def abrir_modo_spotify():
         if not pygame.mixer.get_init(): return
         if pygame.mixer.music.get_busy():
             pygame.mixer.music.pause()
-            # Congelar el reloj: acumular en seek_offset lo reproducido en este tramo
             _state["seek_offset"] = _state["seek_offset"] + (time.time() - _state["play_started_at"])
             _set_state(False)
         elif _state["index"] >= 0:
@@ -5713,7 +5352,6 @@ def abrir_modo_spotify():
         _state["shuffle"] = not _state["shuffle"]
         lbl_shuffle.configure(fg=ACCENT if _state["shuffle"] else GRAY)
 
-    # Bindings de controles
     cv_play.bind("<Button-1>", lambda e: _toggle_play())
     cv_play.bind("<Enter>",    lambda e: cv_play.itemconfig(play_icon, fill="#333333"))
     cv_play.bind("<Leave>",    lambda e: cv_play.itemconfig(play_icon, fill=BG))
@@ -5722,9 +5360,7 @@ def abrir_modo_spotify():
     btn_next_c.bind("<Button-1>", lambda e: _siguiente())
     lbl_shuffle.bind("<Button-1>", lambda e: _toggle_shuffle())
 
-    # Click en barra de progreso
     def _pb_seek_visual(e):
-        # Arrastre visual: solo movemos la barra sin tocar el audio para no saturar Pygame
         if _state["duration_s"] > 0:
             ratio = max(0.0, min(e.x / PROG_W, 1.0))
             pos = ratio * _state["duration_s"]
@@ -5734,7 +5370,6 @@ def abrir_modo_spotify():
             lbl_cur.configure(text=_fmt(pos))
 
     def _pb_seek_audio(e):
-        # Soltar el click: aplicamos el salto real en el audio
         if _state["duration_s"] <= 0:
             return
         import io as _io
@@ -5750,19 +5385,17 @@ def abrir_modo_spotify():
             return
 
         _state["gen"] += 1
-        actual_offset = target_s   # valor por defecto; se ajusta si falla el seek
+        actual_offset = target_s
 
         try:
             _state["playing"] = False
             pygame.mixer.music.stop()
 
-            # Crear copia fresca del buffer para evitar problemas de posicion interna
             fresh_buf = _io.BytesIO(buf.getvalue())
             _spotify_current_buffer["buf"] = fresh_buf
 
             pygame.mixer.music.load(fresh_buf, "mp3")
 
-            # ── Intento 1: play() con parametro start (lo mas directo) ──
             play_ok = False
             try:
                 pygame.mixer.music.play(0, float(target_s))
@@ -5770,7 +5403,6 @@ def abrir_modo_spotify():
             except Exception as ex1:
                 print(f"[Seek] play(start) fallo: {ex1}")
 
-            # ── Intento 2: play() + set_pos() ──
             if not play_ok:
                 try:
                     pygame.mixer.music.play()
@@ -5779,11 +5411,10 @@ def abrir_modo_spotify():
                 except Exception as ex2:
                     print(f"[Seek] set_pos fallo: {ex2}")
 
-            # ── Intento 3: play() desde el inicio (al menos suena) ──
             if not play_ok:
                 try:
                     pygame.mixer.music.play()
-                    actual_offset = 0.0   # sincronizar barra con posicion real
+                    actual_offset = 0.0
                     play_ok = True
                 except Exception as ex3:
                     print(f"[Seek] play() basico fallo: {ex3}")
@@ -5791,7 +5422,6 @@ def abrir_modo_spotify():
         except Exception as ex_global:
             print(f"[Seek] Error global: {ex_global}")
         finally:
-            # Fix 4: usar _set_state(True) para actualizar icono play/pause y eq_active
             _state["seek_offset"]     = actual_offset
             _state["play_started_at"] = time.time()
             win.after(0, lambda: _set_state(True))
@@ -5800,7 +5430,6 @@ def abrir_modo_spotify():
     canvas_pb.bind("<B1-Motion>", _pb_seek_visual)
     canvas_pb.bind("<ButtonRelease-1>", _pb_seek_audio)
 
-    # Click en barra de volumen
     def _vol_seek(e):
         ratio = max(0.0, min(e.x / VOL_W, 1.0))
         fw = int(VOL_W * ratio)
@@ -5815,19 +5444,12 @@ def abrir_modo_spotify():
     cv_vol.bind("<Button-1>",  _vol_seek)
     cv_vol.bind("<B1-Motion>", _vol_seek)
 
-    # ════════════════════════════════════════════════════════════════
-    # LISTA DE CANCIONES — Canvas personalizado
-    # ════════════════════════════════════════════════════════════════
     _THUMB_COLORS = [
         "#3d000f", "#2d000a", "#1a0005", "#500015",
         "#1a0008", "#3d0010", "#2d000f", "#500018"
     ]
-    # ────────────────────────────────────────────────────────────
-    # LÓGICA DE PLAYLISTS
-    # ────────────────────────────────────────────────────────────
 
     def _actualizar_header_playlist():
-        """Actualiza el título y contador del header según la vista activa."""
         if _state["pl_activa"] is None:
             lbl_pl_nombre.configure(text="Toda la biblioteca")
             n = len(_state["canciones"])
@@ -5836,53 +5458,32 @@ def abrir_modo_spotify():
             n = len(_state["pl_activa_songs"])
         lbl_pl_sub.configure(text=f"{n} pista{'s' if n != 1 else ''}")
 
-    # ── FIX 1 + 2: funcion central para recalcular filtradas ──────────
     def _recalcular_filtradas(preservar_indice=True):
-        """
-        Determina la fuente correcta segun la vista activa:
-          - pl_activa is None  → biblioteca completa (_state['canciones'])
-          - pl_activa is dict  → canciones de esa playlist que siguen en la
-                                 biblioteca (_state['pl_activa_songs'])
-        Aplica el texto de entry_search sobre esa fuente.
-        Si preservar_indice=True, reubica _state['index'] al mismo ID.
-        """
-        # Guardar ID activo antes de recalcular
         current_id = None
         if preservar_indice and 0 <= _state["index"] < len(_state["filtradas"]):
             current_id = _state["filtradas"][_state["index"]].get("id")
 
-        # Fuente correcta
         if _state["pl_activa"] is None:
             fuente = _state["canciones"]
         else:
-            # Filtrar canciones de la playlist que aun existen en la biblioteca
             ids_biblioteca = {c["id"] for c in _state["canciones"]}
             fuente = [s for s in _state["pl_activa_songs"] if s["id"] in ids_biblioteca]
 
-        # Aplicar busqueda
         q = entry_search.get().strip().lower()
         _state["filtradas"] = (
             list(fuente) if not q
             else [c for c in fuente if q in c.get("name", "").lower()]
         )
 
-        # Restaurar indice al mismo ID si todavia existe
         if current_id:
             for i, item in enumerate(_state["filtradas"]):
                 if item.get("id") == current_id:
                     _state["index"] = i
                     break
             else:
-                # La cancion activa ya no esta en la vista, deseleccionar
                 _state["index"] = -1
-        # (si no habia current_id, no tocamos el indice)
 
     def _aplicar_vista_playlist(pl):
-        """
-        Cambia la vista activa.
-        pl=None  → Toda la biblioteca
-        pl=dict  → playlist específica
-        """
         _state["pl_activa"] = pl
         if pl is None:
             _state["pl_activa_songs"] = []
@@ -5893,31 +5494,12 @@ def abrir_modo_spotify():
         _actualizar_header_playlist()
         _redibujar_lista()
 
-    def _cargar_playlists_bg():
-        """Carga playlists desde Drive en segundo plano y actualiza _state['playlists']."""
-        def _worker():
-            try:
-                svc = _yt_obtener_drive_service()
-                pls = _pl_listar(svc)
-                _state["playlists"] = pls
-            except Exception as e:
-                print(f"[Playlists] Error cargando: {e}")
-        threading.Thread(target=_worker, daemon=True).start()
-
     def _abrir_menu_playlists():
-        """
-        Menú emergente sobre el ≡:
-          • Toda la biblioteca
-          • [nombre de cada playlist]  (clic → activar)
-          • ─────────────────
-          • + Nueva playlist
-        """
         menu = tk.Toplevel(win)
         menu.overrideredirect(True)
         menu.configure(bg=CARD)
         menu.wm_attributes("-topmost", True)
 
-        # Posicionar debajo del ≡
         lbl_pl_icon.update_idletasks()
         gx = lbl_pl_icon.winfo_rootx()
         gy = lbl_pl_icon.winfo_rooty() + lbl_pl_icon.winfo_height() + 4
@@ -5926,8 +5508,6 @@ def abrir_modo_spotify():
         MITEM_W = 200
         MITEM_H = 32
         PAD_X   = 12
-
-        items = []
 
         def _add_item(label, fg_color, on_click, bold=False):
             font_w = "bold" if bold else "normal"
@@ -5943,37 +5523,27 @@ def abrir_modo_spotify():
                 w.bind("<Leave>", lambda e, f=frm, l=lbl: (
                     f.configure(bg=CARD), l.configure(bg=CARD)))
                 w.bind("<Button-1>", lambda e, fn=on_click: (menu.destroy(), fn()))
-            items.append((frm, lbl))
 
-        # Toda la biblioteca
         _add_item("Toda la biblioteca", WHITE,
                   lambda: _aplicar_vista_playlist(None), bold=True)
 
-        # Separador si hay playlists
         if _state["playlists"]:
             tk.Frame(menu, bg=BORDER, height=1).pack(fill=tk.X, padx=8, pady=2)
 
-        # Una entrada por playlist
         for pl in _state["playlists"]:
-            _pl_ref = dict(pl)  # captura correcta en closure
+            _pl_ref = dict(pl)
             _add_item(
                 f"♪  {pl['name']}", GRAY,
                 lambda p=_pl_ref: _aplicar_vista_playlist(p)
             )
 
-        # Separador y "Nueva playlist"
         tk.Frame(menu, bg=BORDER, height=1).pack(fill=tk.X, padx=8, pady=2)
         _add_item("＋  Nueva playlist", ACCENT, _abrir_dialog_nueva_playlist)
 
-        # Cerrar si se hace clic fuera
         menu.bind("<FocusOut>", lambda e: menu.destroy())
         menu.focus_set()
 
     def _abrir_dialog_nueva_playlist():
-        """
-        Diálogo modal minimalista para crear una nueva playlist.
-        Solo pide el nombre; la playlist empieza vacía.
-        """
         dlg = tk.Toplevel(win)
         dlg.title("")
         dlg.configure(bg=BG)
@@ -6003,19 +5573,16 @@ def abrir_modo_spotify():
             if not nombre:
                 lbl_err.configure(text="El nombre no puede estar vacío.")
                 return
-            # Verificar duplicado
             if any(p["name"].lower() == nombre.lower() for p in _state["playlists"]):
                 lbl_err.configure(text="Ya existe una playlist con ese nombre.")
                 return
             dlg.destroy()
-            # Crear en Drive en background
             def _worker():
                 try:
                     svc = _yt_obtener_drive_service()
                     nuevo_id = _pl_guardar(svc, None, nombre, [])
                     nueva = {"id": nuevo_id, "name": nombre, "songs": []}
                     _state["playlists"].append(nueva)
-                    # Cambiar automáticamente a la nueva playlist
                     win.after(0, lambda: _aplicar_vista_playlist(nueva))
                 except Exception as e:
                     print(f"[Playlists] Error creando: {e}")
@@ -6031,29 +5598,22 @@ def abrir_modo_spotify():
                   command=_confirmar).pack(side=tk.LEFT)
         entry_nombre.bind("<Return>", lambda e: _confirmar())
 
-        # Centrar sobre el reproductor
         dlg.update_idletasks()
         wx = win.winfo_rootx() + (win.winfo_width() - W_DLG) // 2
         wy = win.winfo_rooty() + win.winfo_height() // 3
         dlg.geometry(f"{W_DLG}x220+{wx}+{wy}")
 
     def _abrir_popup_agregar(item):
-        """
-        Popup compacto que aparece al pulsar '+' en una canción.
-        Lista las playlists existentes para elegir dónde agregar.
-        Si no hay playlists, ofrece crear una nueva directamente.
-        """
         popup = tk.Toplevel(win)
         popup.overrideredirect(True)
         popup.configure(bg=CARD)
         popup.wm_attributes("-topmost", True)
 
-        # Posicionar centrado en la ventana principal
         POP_W = 220
         popup.update_idletasks()
         px = win.winfo_rootx() + (win.winfo_width() - POP_W) // 2
         py = win.winfo_rooty() + win.winfo_height() // 3
-        popup.geometry(f"{POP_W}x28+{px}+{py}")  # se ajusta dinámicamente
+        popup.geometry(f"{POP_W}x28+{px}+{py}")
 
         tk.Label(popup, text=f"Agregar a:", font=("Consolas", 8),
                  bg=CARD, fg=GRAY).pack(fill=tk.X, padx=10, pady=(8, 2))
@@ -6061,17 +5621,14 @@ def abrir_modo_spotify():
 
         def _agregar_a(pl):
             popup.destroy()
-            # Verificar si ya está
             if any(s["id"] == item["id"] for s in pl["songs"]):
-                return  # Ya existe, no duplicar silenciosamente
+                return
             pl["songs"].append({"id": item["id"], "name": item["name"]})
-            # Si esta playlist está activa, actualizar pl_activa_songs también
             if (_state["pl_activa"] is not None
                     and _state["pl_activa"]["id"] == pl["id"]):
                 _state["pl_activa_songs"] = list(pl["songs"])
                 _state["filtradas"] = list(pl["songs"])
                 _redibujar_lista()
-            # Guardar en Drive en background
             def _worker():
                 try:
                     svc = _yt_obtener_drive_service()
@@ -6105,7 +5662,6 @@ def abrir_modo_spotify():
                     w.bind("<Button-1>",
                            lambda e, p=_pl_ref: _agregar_a(p))
 
-        # Recalcular altura real del popup
         popup.update_idletasks()
         real_h = sum(w.winfo_reqheight() for w in popup.winfo_children()) + 16
         popup.geometry(f"{POP_W}x{real_h}+{px}+{py}")
@@ -6113,7 +5669,6 @@ def abrir_modo_spotify():
         popup.bind("<FocusOut>", lambda e: popup.destroy())
         popup.focus_set()
 
-    # Conectar ≡ al menú
     lbl_pl_icon.bind("<Button-1>", lambda e: _abrir_menu_playlists())
 
     def _redibujar_lista():
@@ -6129,23 +5684,19 @@ def abrir_modo_spotify():
             is_active = (i == _state["index"])
             tag_plus = f"plus_{i}"
 
-            # Fondo del item
             canvas_songs.create_rectangle(
                 0, y0, LEFT_W - 14, y1,
                 fill=ACTIVE_BG if is_active else CARD, outline=""
             )
-            # Separador sutil
             if i > 0:
                 canvas_songs.create_line(10, y0, LEFT_W - 24, y0, fill=BORDER)
 
-            # Thumbnail de color unico por indice
             tc = _THUMB_COLORS[i % len(_THUMB_COLORS)]
             canvas_songs.create_rectangle(10, y0 + 11, 46, y0 + 47,
                                           fill=tc, outline="")
             canvas_songs.create_text(28, y0 + 29, text="J",
                                      font=("Consolas", 9), fill=ACCENT)
 
-            # Nombre y artista
             nombre = item.get("name", "sin_nombre.mp3").replace(".mp3", "")
             partes = nombre.split(" - ", 1)
             if len(partes) == 2:
@@ -6166,7 +5717,6 @@ def abrir_modo_spotify():
                 fill=TEAL if is_active else GRAY, anchor="w"
             )
 
-            # Boton "+" para agregar a playlist (esquina derecha del item)
             _item_ref = dict(item)
             plus_id = canvas_songs.create_text(
                 LEFT_W - 20, y0 + 29, text="＋",
@@ -6180,7 +5730,6 @@ def abrir_modo_spotify():
             canvas_songs.tag_bind(tag_plus, "<Button-1>",
                 lambda e, it=_item_ref: _abrir_popup_agregar(it))
 
-            # Icono de nota si esta activo (desplazado para no solapar con "+")
             if is_active:
                 canvas_songs.create_text(
                     LEFT_W - 38, y0 + 29, text="J",
@@ -6188,7 +5737,6 @@ def abrir_modo_spotify():
                 )
 
     def _on_songs_click(e):
-        # Ignorar clics en la zona del botón "+" (últimos 36px del ancho)
         if e.x >= LEFT_W - 36:
             return
         y   = canvas_songs.canvasy(e.y)
@@ -6221,7 +5769,6 @@ def abrir_modo_spotify():
     canvas_songs.bind("<Leave>",    _on_songs_leave)
 
     def _filtrar_canciones(q=""):
-        # Fix 1: usa la fuente correcta (playlist activa o biblioteca)
         _recalcular_filtradas(preservar_indice=True)
         _redibujar_lista()
 
@@ -6230,30 +5777,21 @@ def abrir_modo_spotify():
         lambda e: _filtrar_canciones(entry_search.get())
     )
 
-    # Cargar canciones desde Drive
-    POLL_INTERVAL_MS = 30_000   # Intervalo de polling (30 segundos)
+    POLL_INTERVAL_MS = 30_000
 
     def _aplicar_nueva_lista(nuevas, mostrar_notif=False, n_nuevas=0):
-        """
-        Actualiza canciones/filtradas en el hilo de UI.
-        Preserva el indice de la cancion que se estaba reproduciendo.
-        Fix 2: respeta la vista de playlist activa al reconstruir filtradas.
-        """
         if not win.winfo_exists(): return
 
         _state["canciones"] = nuevas
         _state["last_ids"]  = {f["id"] for f in nuevas}
 
-        # Fix 2: usa _recalcular_filtradas para respetar la vista activa
         _recalcular_filtradas(preservar_indice=True)
 
-        # Actualizar contador en el header
         n = len(_state["canciones"])
         if mostrar_notif and n_nuevas:
             lbl_pl_sub.configure(
                 text=f"{n} pistas  (+{n_nuevas} nueva{'s' if n_nuevas != 1 else ''})"
             )
-            # Volver al contador normal 4 segundos despues
             win.after(4000, lambda: (
                 lbl_pl_sub.configure(text=f"{n} pista{'s' if n != 1 else ''}")
                 if win.winfo_exists() else None
@@ -6264,11 +5802,6 @@ def abrir_modo_spotify():
         _redibujar_lista()
 
     def _poll_drive():
-        """
-        Consulta Drive en segundo plano cada POLL_INTERVAL_MS ms.
-        Si detecta IDs nuevos o eliminados actualiza la playlist sin
-        interrumpir la reproduccion ni perder el indice activo.
-        """
         if not win.winfo_exists(): return
 
         def _worker():
@@ -6278,7 +5811,7 @@ def abrir_modo_spotify():
                 conocidos  = _state["last_ids"]
 
                 if nuevos_ids != conocidos:
-                    n_nuevas  = len(nuevos_ids - conocidos)   # agregadas
+                    n_nuevas  = len(nuevos_ids - conocidos)
                     win.after(0, lambda: _aplicar_nueva_lista(
                         nuevas,
                         mostrar_notif=True,
@@ -6287,14 +5820,12 @@ def abrir_modo_spotify():
             except Exception as _pe:
                 print(f"[Poll Drive] Error: {_pe}")
             finally:
-                # Programar la proxima revision
                 if win.winfo_exists():
                     _state["poll_id"] = win.after(POLL_INTERVAL_MS, _poll_drive)
 
         threading.Thread(target=_worker, daemon=True).start()
 
     def _cargar():
-        """Carga inicial de la biblioteca y playlists. Luego activa el polling automatico."""
         lbl_eq_state.configure(text="Cargando biblioteca...")
         def _worker():
             files = _spotify_listar_canciones_drive()
@@ -6308,14 +5839,12 @@ def abrir_modo_spotify():
                 if not win.winfo_exists(): return
                 _aplicar_nueva_lista(files)
                 lbl_eq_state.configure(text="EN ESPERA")
-                # Iniciar polling automatico tras la carga inicial
                 _state["poll_id"] = win.after(POLL_INTERVAL_MS, _poll_drive)
             win.after(0, _ui)
         threading.Thread(target=_worker, daemon=True).start()
 
     _cargar()
 
-    # Centrar la ventana en la pantalla
     win.update_idletasks()
     sw = win.winfo_screenwidth()
     sh = win.winfo_screenheight()
@@ -6323,19 +5852,14 @@ def abrir_modo_spotify():
 
 
 
-# ==========================================
+
 def _consola_input_loop():
-    """
-    Hilo daemon que lee comandos desde la consola (stdin) y los procesa
-    igual que si vinieran del microfono. Util cuando no hay microfono disponible.
-    """
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stdin.reconfigure(encoding="utf-8")
     except Exception:
         pass
-    print("\n[CONSOLA] Listo. Escribe un mensaje y presiona Enter para hablarle a Jarvis.")
-    print("[CONSOLA] (campo vacio + Enter para ignorar)\n")
+    print("\n[CONSOLA] Listo.")
     while True:
         try:
             texto = input("[TU] > ").strip()
@@ -6350,12 +5874,9 @@ def _consola_input_loop():
 
 if __name__ == "__main__":
     print("================== SISTEMA JARVIS ==================")
-    print("- Verifica que tienes creadas tus variables en el .env")
-    print("- Haz CLIC IZQUIERDO para MICROFONO, DERECHO para SALIR")
     print("- Puedes escribir en esta consola para hablarle a Jarvis")
     print("====================================================")
 
-    # Arrancar Discord Rich Presence (hilo daemon, falla en silencio si Discord no está abierto)
     if DISCORD_PRESENCE_DISPONIBLE and DISCORD_CLIENT_ID != "TU_CLIENT_ID_AQUI":
         _discord_presence = RichPresenceManager(client_id=DISCORD_CLIENT_ID)
         _discord_presence.iniciar()
