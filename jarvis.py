@@ -1818,6 +1818,22 @@ def process_command(text):
         threading.Thread(target=subir_a_github, args=(mensaje_custom,), daemon=True).start()
         return
 
+    frases_config_wizard = [
+        "configura tus apis", "configuracion de apis", "configuración de apis",
+        "editar mis api keys", "configurar claves", "abrir configuracion",
+        "abrir configuración", "editar claves", "mis api keys",
+    ]
+    if any(f in text_lower for f in frases_config_wizard):
+        try:
+            from config_wizard import abrir_wizard as _abrir_wizard_cmd
+            threading.Thread(
+                target=lambda: root.after(0, lambda: _abrir_wizard_cmd(modo="editar", parent=root)),
+                daemon=True
+            ).start()
+        except Exception as _e_wiz:
+            speak_and_wait("No pude abrir el asistente de configuracion, señor.")
+        return
+
     frases_profesor = [
         "modo profesor", "modo estudio",
         "explicame", "explícame",
@@ -5876,6 +5892,18 @@ if __name__ == "__main__":
     print("================== SISTEMA JARVIS ==================")
     print("- Puedes escribir en esta consola para hablarle a Jarvis")
     print("====================================================")
+
+    # ── Asistente de configuracion de API keys ──────────────────────────
+    # Se ejecuta ANTES de inicializar modulos dependientes de las keys.
+    # Si faltan keys obligatorias, abre la ventana (bloqueante) y espera
+    # a que el usuario las complete antes de continuar el arranque.
+    try:
+        from config_wizard import faltan_keys_obligatorias, abrir_wizard as _abrir_wizard_startup
+        _faltantes = faltan_keys_obligatorias()
+        if _faltantes:
+            _abrir_wizard_startup(modo="inicial", parent=root)
+    except Exception as _e_wizard:
+        print(f"[Config Wizard] No se pudo abrir el asistente de configuracion: {_e_wizard}")
 
     if DISCORD_PRESENCE_DISPONIBLE and DISCORD_CLIENT_ID != "TU_CLIENT_ID_AQUI":
         _discord_presence = RichPresenceManager(client_id=DISCORD_CLIENT_ID)
