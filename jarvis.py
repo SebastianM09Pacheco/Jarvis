@@ -1,3 +1,18 @@
+import sys
+import multiprocessing
+
+# Previene doble inicialización: si algún módulo hace `import jarvis`,
+# registramos un stub vacío y abortamos para no crear una segunda ventana.
+if __name__ != '__main__':
+    import types as _types
+    _stub = _types.ModuleType(__name__)
+    _stub.__file__ = __file__
+    sys.modules[__name__] = _stub
+    raise ImportError("[Jarvis] Ejecuta 'python jarvis.py' directamente.")
+
+multiprocessing.freeze_support()
+
+
 from asyncio import windows_utils
 import asyncio.proactor_events as _pev
 
@@ -7,6 +22,7 @@ import asyncio.proactor_events as _pev
 # "Exception ignored in" traceback that cannot be caught with warnings.filter.
 # The fix is to wrap __del__ so the ValueError is swallowed silently.
 _orig_del = _pev._ProactorBasePipeTransport.__del__
+
 
 def _patched_del(self):
     try:
@@ -53,6 +69,8 @@ except ImportError:
     JARVIS_AJEDREZ_DISPONIBLE = False
     print("[Aviso]: jarvis_ajedrez no está disponible. El módulo de ajedrez no funcionará.")
 
+import jarvis_commands
+
 try:
     from gamehub.integration.gamehub_client import (
         gh_abrir_juego,
@@ -90,15 +108,13 @@ except ImportError:
     PYWIN32_DISPONIBLE = False
     print("[Aviso]: pywin32 no está instalado. Instálalo con: pip install pywin32")
 
-# ==========================================
 # 1. CONFIGURACIÓN INICIAL Y VARIABLES
-# ==========================================
 # Cargar variables de entorno desde un archivo .env si existe
 load_dotenv()
 
 API_KEY = os.getenv("GROQ_API_KEY") 
 NEWS_API_KEY = os.getenv("NEWS_API_KEY", "TU_NEWS_API_KEY")
-# Clave de la API de YouTube v3 para obtener información de playlists y videos. Configurar en el archivo .env
+# Clave de la API de YouTube v3 para obtener información de playlists y videos.
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY")
 
 # Constantes para la ejecución de Brave
@@ -123,7 +139,7 @@ except ImportError:
 
 
 def _piper_hablar(text):
-    """Sintetiza y reproduce audio con Piper en streaming (chunk por chunk) para mínima latencia."""
+    """Sintetiza y reproduce audio con Piper en streaming para mínima latencia."""
     global stop_speaking_flag
     stream = None
     try:
@@ -174,7 +190,7 @@ alarma_sonando = False
 chat_history = []
 speak_queue = queue.Queue()
 stop_speaking_flag = False
-_ui_queue = queue.Queue()  # Cola thread-safe para actualizar la UI desde hilos secundarios
+_ui_queue = queue.Queue()
 
 CHAT_HISTORY_FILE = "jarvis_historial.json"
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "jarvisNotification-seba")
@@ -626,6 +642,21 @@ def llamar_gemini_nativo(model_name, messages, temperature=0.7, max_tokens=None)
     return CompletionMock(response.text)
 
 
+# ── Inyección de dependencias en modo_profesor ────────────────────────────────
+# Evita que modo_profesor haga 'import jarvis' (bloqueado por el guard
+# anti-doble-import). Llamamos aquí, después de que MODELO_IA, API_KEY,
+# llamar_gemini_nativo y speak_queue ya están definidos.
+if MODO_PROFESOR_DISPONIBLE:
+    try:
+        from modo_profesor.llm_profesor import configurar_backend as _cfg_backend
+        from modo_profesor.ui_pizarra import configurar_tts as _cfg_tts
+        _cfg_backend(MODELO_IA, API_KEY, llamar_gemini_nativo)
+        _cfg_tts(speak_queue)
+    except Exception as _e_mp_cfg:
+        print(f"[Aviso]: No se pudo configurar el backend de modo_profesor: {_e_mp_cfg}")
+# ─────────────────────────────────────────────────────────────────────────────
+
+
 def ask_groq(text):
     """Llama a la API de Groq, llevando el contexto general de la charla."""
     global chat_history
@@ -1062,8 +1093,12 @@ def cargar_eventos():
         try:
             with open(CALENDAR_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
-            pass
+        except json.JSONDecodeError as e:
+            # B4 fix: loggear el error en vez de silenciarlo silenciosamente.
+            # Si el archivo está corrupto se avisa en consola y se inicia con agenda vacía.
+            print(f"[Error Calendario]: El archivo '{CALENDAR_FILE}' está corrupto y no pudo leerse ({e}). Se iniciará con agenda vacía.")
+        except Exception as e:
+            print(f"[Error Calendario]: No se pudo leer el archivo de eventos ({e}).")
     return []
 
 def guardar_eventos(eventos):
@@ -1077,6 +1112,8 @@ def revisar_eventos():
     """Hilo de revisión con threading sin bloquear Jarvis. Revisa cada 30 segundos."""
     while True:
         eventos = cargar_eventos()
+        # B5 fix: usar siempre datetime naive (sin timezone) para que la comparación
+        # con las fechas guardadas en el JSON (también naive) no lance TypeError.
         ahora = datetime.datetime.now()
         modificado = False
         
@@ -1086,6 +1123,11 @@ def revisar_eventos():
                 
             try:
                 fecha_evento = datetime.datetime.fromisoformat(evento['fecha_hora'])
+                # B5 fix: si por alguna razón la fecha cargada del JSON tiene tzinfo
+                # (p.ej. fue guardada por una versión anterior del código), la normalizamos.
+                if fecha_evento.tzinfo is not None:
+                    fecha_evento = fecha_evento.replace(tzinfo=None)
+                
                 diferencia = (fecha_evento - ahora).total_seconds()
                 
                 if 0 < diferencia <= 330:
@@ -1134,6 +1176,10 @@ def revisar_eventos():
 
 def agregar_evento(texto_comando):
     texto = texto_comando.replace("jarvis", "").strip()
+    # Bug fix: cuando Jarvis transcribe "Jarvis, recuérdame..." el replace deja
+    # ", recuérdame..." con coma inicial, lo que impide el strip de prefijos.
+    # Eliminamos puntuación inicial antes de intentar limpiar los prefijos.
+    texto = texto.lstrip(".,;:!¡¿? ").strip()
     
     for prefijo in ["agrega", "agrégame", "agregar", "añade", "añádeme", "añadir", "recuérdame", "recuerdame", "recordar", "recordarme", "pon", "poner", "programa", "programar", "una ", "un "]:
         if texto.lower().startswith(prefijo):
@@ -1147,7 +1193,12 @@ def agregar_evento(texto_comando):
         recurrente = "semanal"
         texto = re.sub(r'todas las semanas|cada semana|semanal', '', texto, flags=re.IGNORECASE).strip()
 
-    fechas_encontradas = search_dates(texto, languages=['es'])
+    # PREFER_DATES_FROM omitido: causa saltos a años futuros con frases relativas.
+    fechas_encontradas = search_dates(
+        texto,
+        languages=['es'],
+        settings={'RETURN_AS_TIMEZONE_AWARE': False}
+    )
     
     if not fechas_encontradas:
         match_horas = re.search(r'en\s+(\d+)\s*hora', texto.lower())
@@ -1160,17 +1211,47 @@ def agregar_evento(texto_comando):
             return
     else:
         texto_fecha, fecha_parseada = fechas_encontradas[-1]
+        if fecha_parseada.tzinfo is not None:
+            fecha_parseada = fecha_parseada.replace(tzinfo=None)
     
-    if fecha_parseada < datetime.datetime.now():
-        if (datetime.datetime.now() - fecha_parseada).days > 0:
-            fecha_parseada += datetime.timedelta(days=7)
+    # Si la fecha cae en el pasado, avanzar semana a semana hasta que sea futura.
+    ahora = datetime.datetime.now()
+    if fecha_parseada < ahora:
+        if (ahora - fecha_parseada).days > 0:
+            while fecha_parseada < ahora:
+                fecha_parseada += datetime.timedelta(days=7)
         else:
             fecha_parseada += datetime.timedelta(days=1)
+
+    # Si la hora es 00:00, search_dates solo capturó la fecha; usar dateparser.parse()
+    # sobre el texto completo para recuperar la hora (ej. "a las 3 de la tarde" → 15:00).
+    if fecha_parseada.hour == 0 and fecha_parseada.minute == 0:
+        fecha_completa = dateparser.parse(
+            texto, languages=['es'],
+            settings={'RETURN_AS_TIMEZONE_AWARE': False}
+        )
+        if fecha_completa is not None:
+            if fecha_completa.tzinfo is not None:
+                fecha_completa = fecha_completa.replace(tzinfo=None)
+            if fecha_completa.hour != 0 or fecha_completa.minute != 0:
+                fecha_parseada = fecha_parseada.replace(
+                    hour=fecha_completa.hour,
+                    minute=fecha_completa.minute
+                )
             
     nombre_evento = texto.replace(texto_fecha, "").strip()
-    for suff in [" el", " al", " a", " para", " en", " a las", " para las", " el dia"]:
-        if nombre_evento.endswith(suff):
-            nombre_evento = nombre_evento[:-len(suff)]
+    # Quitar palabras de navegación temporal que dateparser no consume ("el próximo", etc.)
+    nombre_evento = re.sub(
+        r'\b(el\s+pr[oó]ximo|la\s+pr[oó]xima|el\s+siguiente|la\s+siguiente|pr[oó]ximo|pr[oó]xima)\b',
+        '', nombre_evento, flags=re.IGNORECASE
+    ).strip()
+    # Quitar sufijos de período del día y conectores residuales.
+    for suff in [" de la tarde", " de la mañana", " de la noche", " de la madrugada",
+                 " la tarde", " la mañana", " la noche", " la madrugada",
+                 " el", " al", " a", " para", " en", " a las", " para las", " el dia",
+                 " de"]:
+        if nombre_evento.lower().endswith(suff):
+            nombre_evento = nombre_evento[:-len(suff)].strip()
             
     if not nombre_evento:
         nombre_evento = "Evento programado"
@@ -1733,10 +1814,64 @@ def _extraer_nivel_profesor(text):
     return 'intermedio'
 
 
+def _intentar_modo_profesor(texto, texto_lower, contexto):
+    if not MODO_PROFESOR_DISPONIBLE:
+        return False
+    frases_profesor = [
+        "modo profesor", "modo estudio",
+        "explicame", "expl\u00edcame",
+        "que es ", "qu\u00e9 es ",
+        "quiero aprender",
+        "ense\u00f1ame", "ens\u00e9\u00f1ame",
+        "explica el tema",
+        "abre el modo profesor",
+        "hablame de", "h\u00e1blame de",
+    ]
+    if not any(f in texto_lower for f in frases_profesor):
+        return False
+    tema  = _extraer_tema_profesor(texto)
+    nivel = _extraer_nivel_profesor(texto)
+    root = contexto["root"]
+    root.after(0, lambda: abrir_modo_profesor(tema, nivel))
+    return True
+
+jarvis_commands.registrar_comando("modo_profesor", _intentar_modo_profesor, prioridad=40)
+
+
+def _intentar_config_wizard(texto, texto_lower, contexto):
+    frases_config_wizard = [
+        "configura tus apis", "configuracion de apis", "configuración de apis",
+        "editar mis api keys", "configurar claves", "abrir configuracion",
+        "abrir configuración", "editar claves", "mis api keys",
+    ]
+    if not any(f in texto_lower for f in frases_config_wizard):
+        return False
+    try:
+        from config_wizard import abrir_wizard as _abrir_wizard_cmd
+        root = contexto["root"]
+        threading.Thread(
+            target=lambda: root.after(0, lambda: _abrir_wizard_cmd(modo="editar", parent=root)),
+            daemon=True
+        ).start()
+    except Exception:
+        contexto["speak_and_wait"]("No pude abrir el asistente de configuracion, señor.")
+    return True
+
+jarvis_commands.registrar_comando("config_wizard", _intentar_config_wizard, prioridad=50)
+
+
 def process_command(text):
     """Analiza la frase para identificar comandos locales. Si no detecta nada particular, usa la IA."""
     text_lower = text.lower()
     log_actividad(text)
+
+    contexto = {
+        "root": root,
+        "speak_and_wait": speak_and_wait,
+        "registrar_error": registrar_error,
+    }
+    if jarvis_commands.despachar(text, text_lower, contexto):
+        return
 
     if any(cmd in text_lower for cmd in ["basta", "cállate", "callate", "silencio", "skipeo", "stop", "para de hablar"]):
         stop_jarvis_speaking()
@@ -1793,17 +1928,6 @@ def process_command(text):
         speak_and_wait("Interfaz restaurada, a su disposición.")
         return
 
-    frases_gamehub_interfaz = [
-        "abre gamehub", "abrí gamehub", "abrir gamehub",
-        "abre game hub", "abrir game hub",
-        "modo gamehub", "modo game hub",
-        "gamehub", "game hub",
-        "abre la biblioteca de juegos", "abrir biblioteca de juegos",
-    ]
-    if GAMEHUB_DISPONIBLE and any(frase in text_lower for frase in frases_gamehub_interfaz):
-        threading.Thread(target=_hilo_gamehub_interfaz, daemon=True).start()
-        return
-
     frases_github = [
         "sube el código a github", "sube el codigo a github",
         "subir código a github", "subir codigo a github",
@@ -1816,38 +1940,6 @@ def process_command(text):
         msg_match = re.search(r'(?:con mensaje[:\s]+|mensaje[:\s]+)(.+)', text_lower)
         mensaje_custom = msg_match.group(1).strip() if msg_match else None
         threading.Thread(target=subir_a_github, args=(mensaje_custom,), daemon=True).start()
-        return
-
-    frases_config_wizard = [
-        "configura tus apis", "configuracion de apis", "configuración de apis",
-        "editar mis api keys", "configurar claves", "abrir configuracion",
-        "abrir configuración", "editar claves", "mis api keys",
-    ]
-    if any(f in text_lower for f in frases_config_wizard):
-        try:
-            from config_wizard import abrir_wizard as _abrir_wizard_cmd
-            threading.Thread(
-                target=lambda: root.after(0, lambda: _abrir_wizard_cmd(modo="editar", parent=root)),
-                daemon=True
-            ).start()
-        except Exception as _e_wiz:
-            speak_and_wait("No pude abrir el asistente de configuracion, señor.")
-        return
-
-    frases_profesor = [
-        "modo profesor", "modo estudio",
-        "explicame", "explícame",
-        "que es ", "qué es ",
-        "quiero aprender",
-        "enseñame", "enséñame",
-        "explica el tema",
-        "abre el modo profesor",
-        "hablame de", "háblame de",
-    ]
-    if MODO_PROFESOR_DISPONIBLE and any(f in text_lower for f in frases_profesor):
-        tema  = _extraer_tema_profesor(text)
-        nivel = _extraer_nivel_profesor(text)
-        root.after(0, lambda: abrir_modo_profesor(tema, nivel))
         return
 
 
@@ -2078,12 +2170,6 @@ def process_command(text):
 
 
 
-    # --- NUEVO (Fase 5): GameHub — intercepción de "abre [juego]" antes del handler genérico ---
-    if GAMEHUB_DISPONIBLE:
-        resultado_gh = manejar_comando_gamehub(text_lower)
-        if resultado_gh is not None:  # None = "no era comando de GameHub, seguir"
-            return
-    # --- FIN NUEVO (Fase 5) ---
 
     if "abre" in text_lower or "abrir" in text_lower:
         palabras = text_lower.split("abre") if "abre" in text_lower else text_lower.split("abrir")
@@ -2268,30 +2354,14 @@ def process_command(text):
         cuanto_falta_evento(text_lower)
         return
 
-    if "agrega" in text_lower or "añade" in text_lower or ("recuérdame" in text_lower and "todos los días" in text_lower) or ("recuerdame" in text_lower and "todos los días" in text_lower):
-        if not match_reminder: 
-            agregar_evento(text_lower)
-            return
-
-    # -- 12. AJEDREZ --
-    if JARVIS_AJEDREZ_DISPONIBLE and "ajedrez" in text_lower and any(w in text_lower for w in ["juga", "jugu", "abre", "quier", "inicia", "pon"]):
-        jarvis_ajedrez.iniciar_ajedrez(root, speak_and_wait)
-        return
-    if JARVIS_AJEDREZ_DISPONIBLE and text_lower in ["me rindo", "me doy por vencido"] and jarvis_ajedrez.instancia_ajedrez:
-        jarvis_ajedrez.rendirse_ajedrez()
-        return
-    if JARVIS_AJEDREZ_DISPONIBLE and text_lower in ["nueva partida", "reinicia el ajedrez"] and jarvis_ajedrez.instancia_ajedrez:
-        jarvis_ajedrez.nueva_partida_ajedrez()
-        return
-    if JARVIS_AJEDREZ_DISPONIBLE and text_lower in ["cierra el ajedrez", "cerrar el ajedrez", "cierra ajedrez"] and jarvis_ajedrez.instancia_ajedrez:
-        jarvis_ajedrez.cerrar_ajedrez()
-        return
-    match_dif = re.search(r'dificultad\s+(fácil|facil|media|medio|difícil|dificil)', text_lower)
-    if JARVIS_AJEDREZ_DISPONIBLE and match_dif and jarvis_ajedrez.instancia_ajedrez:
-        dif = match_dif.group(1).lower()
-        if dif in ["fácil", "facil"]: jarvis_ajedrez.cambiar_dificultad("facil")
-        elif dif in ["media", "medio"]: jarvis_ajedrez.cambiar_dificultad("medio")
-        elif dif in ["difícil", "dificil"]: jarvis_ajedrez.cambiar_dificultad("dificil")
+    # B1 fix: antes, "recuérdame X el lunes" no activaba agregar_evento porque
+    # la condición exigía que también estuviera "todos los días".
+    # Ahora: cualquier "recuérdame/recuerdame" que NO sea una alarma de cuenta regresiva
+    # (match_reminder ya captura "recuérdame X en N minutos") se envía al calendario.
+    if "agrega" in text_lower or "añade" in text_lower or \
+            ("recuérdame" in text_lower and not match_reminder) or \
+            ("recuerdame" in text_lower and not match_reminder):
+        agregar_evento(text_lower)
         return
 
     # Comandos de voz para la memoria de errores
@@ -2410,6 +2480,30 @@ def manejar_comando_gamehub(text_lower: str):
     return None
 
 
+def _intentar_gamehub(texto, texto_lower, contexto):
+    if not GAMEHUB_DISPONIBLE:
+        return False
+
+    frases_gamehub_interfaz = [
+        "abre gamehub", "abrí gamehub", "abrir gamehub",
+        "abre game hub", "abrir game hub",
+        "modo gamehub", "modo game hub",
+        "gamehub", "game hub",
+        "abre la biblioteca de juegos", "abrir biblioteca de juegos",
+    ]
+    if any(frase in texto_lower for frase in frases_gamehub_interfaz):
+        threading.Thread(target=_hilo_gamehub_interfaz, daemon=True).start()
+        return True
+
+    resultado_gh = manejar_comando_gamehub(texto_lower)
+    if resultado_gh is not None:
+        return True
+
+    return False
+
+jarvis_commands.registrar_comando("gamehub", _intentar_gamehub, prioridad=30)
+
+
 def listen_loop():
 
     """Hilo encargado de usar SpeechRecognition. Espera 'Jarvis' para activar escucha profunda."""
@@ -2483,12 +2577,13 @@ import math
 
 root = tk.Tk()
 root.title("SISTEMA JARVIS")
-root.geometry("350x400") 
+root.geometry("350x400")
 COLOR_TRANS = "#000001"
 root.configure(bg=COLOR_TRANS)
-root.overrideredirect(True) 
-root.wm_attributes("-transparentcolor", COLOR_TRANS) 
-root.wm_attributes("-topmost", True) 
+root.overrideredirect(True)
+root.wm_attributes("-transparentcolor", COLOR_TRANS)
+root.wm_attributes("-topmost", True)
+
 
 def _process_ui_queue():
     """Consume _ui_queue desde el hilo principal de Tkinter de forma thread-safe.
@@ -2643,9 +2738,11 @@ def toggle_mic():
     if is_listening_active: set_indicator("idle")
     else: set_indicator("off")
 
+_discord_presence = None  # inicializado aquí para que on_closing() no lance NameError
+
 def on_closing():
     """Ejecuta cierre ordenado del software general y guarda el historial"""
-    global is_listening_active, chat_history, modo_radio_activo, titulo_radio_actual
+    global is_listening_active, chat_history, modo_radio_activo, titulo_radio_actual, _discord_presence
     is_listening_active = False
     modo_radio_activo = False
 

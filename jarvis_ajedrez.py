@@ -19,6 +19,7 @@ STOCKFISH_PATH = "stockfish.exe"
 
 class JarvisChess:
     def __init__(self, parent_root):
+        self.disponible = False  # se pone True solo al final del __init__ exitoso
         if not os.path.exists(STOCKFISH_PATH):
             speak("No encuentro el motor de ajedrez señor, por favor instale Stockfish en la misma carpeta.")
             return
@@ -53,6 +54,7 @@ class JarvisChess:
         self.crear_ui()
         self.actualizar_tablero()
         speak("Abriendo el tablero, señor. Que gane el mejor.")
+        self.disponible = True  # init completado exitosamente
 
     def aplicar_dificultad(self):
         try:
@@ -247,7 +249,13 @@ class JarvisChess:
             self.casilla_seleccionada = None
             self.movimientos_legales_actuales = []
             self.actualizar_tablero()
-            
+
+            # FIX3: anuncio de jaque en el hilo principal, después del push de Jarvis.
+            # Si board.turn == WHITE tras el push, Jarvis (BLACK) acaba de mover.
+            if self.board.turn == chess.WHITE and self.board.is_check() and not self.board.is_game_over():
+                frases_jaque = ["Jaque, señor. Su rey está en peligro.", "Jaque. Evalúe su posición."]
+                speak(random.choice(frases_jaque))
+
             if self.verificar_estado_juego():
                 return
                 
@@ -281,11 +289,7 @@ class JarvisChess:
                     f"Mi movimiento: {nombre_pieza} a {casilla_dest}. Considérelo bien."
                 ]
                 speak(random.choice(frases))
-                
-                time.sleep(0.5)
-                if self.board.is_check() and not self.board.is_game_over():
-                    frases_jaque = ["Jaque, señor. Su rey está en peligro.", "Jaque. Evalúe su posición."]
-                    speak(random.choice(frases_jaque))
+                # FIX3: sleep y chequeo de jaque eliminados — movidos a ejecutar_movimiento()
                     
         except Exception as e:
             print(f"[Error Stockfish]: {e}")
@@ -334,7 +338,17 @@ class JarvisChess:
         except Exception as e:
             print(f"[Error Ajedrez Restart]: {e}")
 
+    def cerrar_motor(self):
+        """Termina el proceso de Stockfish limpiamente. Llamar antes de destroy()."""
+        if not hasattr(self, "stockfish"):
+            return
+        try:
+            self.stockfish.send_quit_command()
+        except Exception as e:
+            print(f"[Ajedrez] No se pudo cerrar Stockfish limpiamente: {e}")
+
     def on_close(self):
+        self.cerrar_motor()
         speak("Partida cerrada, señor.")
         self.top.destroy()
         global instancia_ajedrez
@@ -343,10 +357,13 @@ class JarvisChess:
 instancia_ajedrez = None
 
 def iniciar_ajedrez(root, callback_speak):
-    global speak_callback
+    global speak_callback, instancia_ajedrez
     speak_callback = callback_speak
-    
-    global instancia_ajedrez
+
+    # FIX1: si la instancia existe pero falló el init (disponible=False), resetear
+    if instancia_ajedrez is not None and not getattr(instancia_ajedrez, "disponible", False):
+        instancia_ajedrez = None
+
     if instancia_ajedrez is None or not instancia_ajedrez.top.winfo_exists():
         instancia_ajedrez = JarvisChess(root)
     else:
@@ -355,6 +372,7 @@ def iniciar_ajedrez(root, callback_speak):
 def cerrar_ajedrez():
     global instancia_ajedrez
     if instancia_ajedrez and instancia_ajedrez.top.winfo_exists():
+        instancia_ajedrez.cerrar_motor()
         instancia_ajedrez.top.destroy()
         instancia_ajedrez = None
         speak("Partida cerrada, señor.")
@@ -376,3 +394,47 @@ def nueva_partida_ajedrez():
     global instancia_ajedrez
     if instancia_ajedrez and instancia_ajedrez.top.winfo_exists():
         instancia_ajedrez.nueva_partida()
+
+import re as _re
+import jarvis_commands as _jarvis_commands
+
+def _intentar_ajedrez(texto, texto_lower, contexto):
+    root = contexto["root"]
+
+    if "ajedrez" in texto_lower and any(
+        w in texto_lower for w in ["juga", "jugu", "abre", "quier", "inicia", "pon"]
+    ):
+        iniciar_ajedrez(root, contexto["speak_and_wait"])
+        return True
+
+    if instancia_ajedrez is None:
+        return False  # nada más aplica si no hay partida abierta
+
+    if texto_lower in ["me rindo", "me doy por vencido"]:
+        rendirse_ajedrez()
+        return True
+
+    if texto_lower in ["nueva partida", "reinicia el ajedrez"]:
+        nueva_partida_ajedrez()
+        return True
+
+    if texto_lower in ["cierra el ajedrez", "cerrar el ajedrez", "cierra ajedrez"]:
+        cerrar_ajedrez()
+        return True
+
+    match_dif = _re.search(
+        r'dificultad\s+(fácil|facil|media|medio|difícil|dificil)', texto_lower
+    )
+    if match_dif:
+        dif = match_dif.group(1).lower()
+        if dif in ["fácil", "facil"]:
+            cambiar_dificultad("facil")
+        elif dif in ["media", "medio"]:
+            cambiar_dificultad("medio")
+        elif dif in ["difícil", "dificil"]:
+            cambiar_dificultad("dificil")
+        return True
+
+    return False
+
+_jarvis_commands.registrar_comando("ajedrez", _intentar_ajedrez, prioridad=20)

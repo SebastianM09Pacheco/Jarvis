@@ -12,6 +12,16 @@ from tkinter import scrolledtext
 from .sesion import ProfesorSesion, nueva_sesion, agregar_mensaje, cargar_ultima_sesion
 from .llm_profesor import pedir_explicacion
 
+# ─── TTS bridge (inyección de dependencias desde jarvis.py) ──────────────────
+# jarvis.py llama a configurar_tts() una sola vez al arrancar.
+_speak_queue = None
+
+
+def configurar_tts(speak_queue) -> None:
+    """Almacena la referencia a speak_queue de jarvis para usarla en _tts_profesor."""
+    global _speak_queue
+    _speak_queue = speak_queue
+
 # ─── Paleta de colores (consistente con Jarvis HUD) ──────────────────────────
 _C = {
     "bg":        "#0a0a0a",
@@ -466,10 +476,12 @@ def _crear_ventana(sesion: ProfesorSesion, es_nueva: bool, pregunta_inicial: str
         No toca chat_history global. Siempre llamar desde el main thread.
         """
         try:
-            import jarvis as _j  # lazy import
+            if _speak_queue is None:
+                print("[Profesor TTS] speak_queue no configurada (llamar configurar_tts()).")
+                return
             clean = re.sub(r"[*#_`~\[\]]", "", texto).strip()
             if clean:
-                _j.speak_queue.put(clean)
+                _speak_queue.put(clean)
         except Exception as e:
             print(f"[Profesor TTS] Error al encolar voz: {e}")
 

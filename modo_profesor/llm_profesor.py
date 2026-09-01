@@ -47,22 +47,39 @@ _RESPUESTA_ERROR = {
 }
 
 
-# ─── Backend LLM (lazy import para evitar circular import) ────────────────────
+# ─── Backend LLM (inyección de dependencias desde jarvis.py) ─────────────────
+# jarvis.py llama a configurar_backend() una sola vez al arrancar para
+# evitar que este módulo tenga que hacer 'import jarvis' (bloqueado por el
+# guard anti-doble-import de jarvis.py).
+
+_backend_modelo: str = ""
+_backend_api_key: str = ""
+_backend_llamar_gemini = None   # referencia a jarvis.llamar_gemini_nativo
+
+
+def configurar_backend(modelo: str, api_key: str, llamar_gemini_fn=None) -> None:
+    """Llamar una sola vez desde jarvis.py después de importar modo_profesor."""
+    global _backend_modelo, _backend_api_key, _backend_llamar_gemini
+    _backend_modelo = modelo
+    _backend_api_key = api_key
+    _backend_llamar_gemini = llamar_gemini_fn
+
 
 def _llamar_backend(messages: list) -> str:
-    """Llama al backend LLM activo en Jarvis y devuelve el texto de respuesta.
+    """Llama al backend LLM activo en Jarvis y devuelve el texto de respuesta."""
+    modelo = _backend_modelo
+    api_key = _backend_api_key
 
-    Usa lazy import de jarvis para evitar circular import en la carga del módulo.
-    Replica la lógica de selección de backend de ask_groq().
-    """
-    import jarvis as _j  # noqa: PLC0415 — lazy import intencional
-
-    modelo = _j.MODELO_IA
-    api_key = _j.API_KEY
+    if not modelo or not api_key:
+        raise RuntimeError(
+            "Backend no configurado. Llamar a llm_profesor.configurar_backend() desde jarvis.py."
+        )
 
     try:
         if "gemini-" in modelo:
-            completion = _j.llamar_gemini_nativo(
+            if _backend_llamar_gemini is None:
+                raise RuntimeError("llamar_gemini_fn no configurada.")
+            completion = _backend_llamar_gemini(
                 modelo, messages, temperature=0.2, max_tokens=4096
             )
         elif any(p in modelo for p in ("openai/", "anthropic/", "google/")):
