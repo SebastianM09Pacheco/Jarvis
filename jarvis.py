@@ -72,6 +72,20 @@ except ImportError:
 import jarvis_commands
 
 try:
+    import jarvis_voiceid
+    JARVIS_VOICEID_DISPONIBLE = True
+except ImportError:
+    JARVIS_VOICEID_DISPONIBLE = False
+    print("[Aviso]: jarvis_voiceid no está disponible. El reconocimiento de hablante no funcionará.")
+
+try:
+    import jarvis_faceid
+    JARVIS_FACEID_DISPONIBLE = True
+except ImportError:
+    JARVIS_FACEID_DISPONIBLE = False
+    print("[Aviso]: jarvis_faceid no está disponible. El reconocimiento facial no funcionará.")
+
+try:
     from gamehub.integration.gamehub_client import (
         gh_abrir_juego,
         gh_buscar_juego,
@@ -351,6 +365,7 @@ def speaker_thread_func():
         except Exception as e:
             print(f"[Error de Voz TTS]: {e}")
         finally:
+            time.sleep(0.4)  # colchon acustico: deja que el eco decaiga antes de reabrir el microfono
             is_speaking = False
             try:
                 if 'set_indicator' in globals(): set_indicator("idle" if is_listening_active else "off")
@@ -378,7 +393,7 @@ def speak_and_wait(text):
     append_to_chat("JARVIS", text)
     if 'telegram_reply' in globals() and globals().get('current_telegram_chat_id'): telegram_reply(globals()['current_telegram_chat_id'], text)
     
-    global chat_history
+    global chat_history, is_speaking
     chat_history.append({"role": "assistant", "content": text})
     auto_save_history()
     
@@ -412,6 +427,7 @@ def speak_and_wait(text):
             except Exception as e:
                 print(f"[Error control volumen - Radio]: {e}")
     else:
+        is_speaking = True  # levantar ANTES de encolar para cerrar la ventana de carrera
         speak_queue.put(clean_text)
 
 # ==========================================
@@ -506,7 +522,7 @@ def change_volume(action):
             speak_and_wait(f"Volumen establecido al {action} por ciento.")
         elif action == "subir":
             volume.SetMasterVolumeLevelScalar(min(1.0, current + 0.1), None)
-            speak_and_wait("Volumen alzado, señor.")
+            speak_and_wait(f"Volumen alzado, {_trato()}.")
         elif action == "bajar":
             volume.SetMasterVolumeLevelScalar(max(0.0, current - 0.1), None)
             speak_and_wait("Volumen disminuido.")
@@ -515,7 +531,7 @@ def change_volume(action):
             speak_and_wait("Volumen al máximo nivel.")
         elif action == "silenciar":
             volume.SetMasterVolumeLevelScalar(0.0, None)
-            speak_and_wait("Audio silenciado, señor.")
+            speak_and_wait(f"Audio silenciado, {_trato()}.")
     except Exception as e:
         print(f"[Error Volumen]: {e}")
         speak_and_wait("Hubo un problema al intentar modificar el volumen.")
@@ -657,6 +673,16 @@ if MODO_PROFESOR_DISPONIBLE:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _trato() -> str:
+    """Helper: trato vigente apto para TTS, con fallback a 'senor' si
+    jarvis_identidad no esta disponible o lanza cualquier excepcion."""
+    try:
+        import jarvis_identidad
+        return jarvis_identidad.obtener_trato_hablado()
+    except Exception:
+        return "señor"
+
+
 def ask_groq(text):
     """Llama a la API de Groq, llevando el contexto general de la charla."""
     global chat_history
@@ -695,8 +721,17 @@ def ask_groq(text):
             f"Fecha y hora actuales: {_ahora.day} de {meses_es[_ahora.month-1]} de {_ahora.year}, "
             f"{_ahora.strftime(_fmt)}."
         )
+        try:
+            import jarvis_identidad
+            _trato_dinamico = jarvis_identidad.obtener_trato_hablado()
+        except Exception:
+            _trato_dinamico = "señor"
+        _ctx_trato = (
+            f"Dirigete al usuario como '{_trato_dinamico}' en tus respuestas, "
+            "en vez de 'señor' fijo."
+        )
         messages = [
-            {"role": "system", "content": system_con_errores + "\n" + _ctx_tiempo}
+            {"role": "system", "content": system_con_errores + "\n" + _ctx_tiempo + "\n" + _ctx_trato}
         ] + chat_history
         
         if "gemini-" in MODELO_IA:
@@ -1400,7 +1435,7 @@ def apagar_pc(minutos):
         segundos = int(minutos) * 60
         subprocess.run(["shutdown", "/s", "/t", str(segundos)], check=True)
         if segundos == 0:
-            speak_and_wait("Apagando el sistema de inmediato, señor.")
+            speak_and_wait(f"Apagando el sistema de inmediato, {_trato()}.")
         else:
             speak_and_wait(f"Sistema programado para apagarse en {minutos} minutos, señor.")
     except Exception as e:
@@ -1408,7 +1443,7 @@ def apagar_pc(minutos):
 
 def reiniciar_pc():
     try:
-        speak_and_wait("Reiniciando el sistema, señor.")
+        speak_and_wait(f"Reiniciando el sistema, {_trato()}.")
         subprocess.run(["shutdown", "/r", "/t", "5"], check=True)
     except Exception as e:
         speak_and_wait("Error al intentar reiniciar el sistema.")
@@ -1586,7 +1621,7 @@ def agregar_nota(texto):
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         with open("jarvis_notas.txt", "a", encoding="utf-8") as f:
             f.write(f"[{timestamp}] {texto.capitalize()}\n")
-        speak_and_wait("Nota guardada exitosamente, señor.")
+        speak_and_wait(f"Nota guardada exitosamente, {_trato()}.")
     except Exception as e:
         speak_and_wait("Error al intentar guardar su nota.")
 
@@ -2517,7 +2552,7 @@ def listen_loop():
         print(f"[Sistema]: Nivel de energía ajustado a {r.energy_threshold}. Escuchando...")
         
         while True:
-            if not is_listening_active or is_speaking:
+            if not is_listening_active or is_speaking or not speak_queue.empty():
                 time.sleep(0.5)
                 continue
                 
@@ -2545,6 +2580,21 @@ def listen_loop():
                         set_indicator("processing")
                         append_to_chat("USUARIO", text)
                         chat_history.append({"role": "user", "content": text})
+                        _wav_data_1 = audio.get_wav_data()
+                        def _voiceid_task_1(_wd=_wav_data_1):
+                            try:
+                                jarvis_voiceid.identificar_hablante(_wd)
+                            except Exception as _e:
+                                print(f"[VoiceID] No se pudo identificar al hablante: {_e}")
+                        threading.Thread(
+                            target=_voiceid_task_1,
+                            daemon=True,
+                        ).start()
+                        if JARVIS_FACEID_DISPONIBLE:
+                            threading.Thread(
+                                target=jarvis_faceid.confirmar_deteccion_actual,
+                                daemon=True,
+                            ).start()
                         process_command(comando_extra)
                     else:
                         print("[Jarvis]: Microfono abierto, esperando pregunta...")
@@ -2557,6 +2607,21 @@ def listen_loop():
                             if comando_text:
                                 append_to_chat("USUARIO", comando_text)
                                 chat_history.append({"role": "user", "content": comando_text})
+                                _wav_data_2 = comando_audio.get_wav_data()
+                                def _voiceid_task_2(_wd=_wav_data_2):
+                                    try:
+                                        jarvis_voiceid.identificar_hablante(_wd)
+                                    except Exception as _e:
+                                        print(f"[VoiceID] No se pudo identificar al hablante: {_e}")
+                                threading.Thread(
+                                    target=_voiceid_task_2,
+                                    daemon=True,
+                                ).start()
+                                if JARVIS_FACEID_DISPONIBLE:
+                                    threading.Thread(
+                                        target=jarvis_faceid.confirmar_deteccion_actual,
+                                        daemon=True,
+                                    ).start()
                                 process_command(comando_text)
                                 
                         except sr.WaitTimeoutError:
@@ -2748,6 +2813,12 @@ def on_closing():
 
     if _discord_presence is not None:
         _discord_presence.detener()
+
+    if JARVIS_FACEID_DISPONIBLE:
+        try:
+            jarvis_faceid.detener_camara()
+        except Exception:
+            pass
 
     if titulo_radio_actual:
         cerrar_ventana_video(titulo_radio_actual)
@@ -6014,6 +6085,8 @@ if __name__ == "__main__":
     threading.Thread(target=revisar_eventos, daemon=True).start()
     threading.Thread(target=start_telegram_bot, daemon=True).start()
     threading.Thread(target=_consola_input_loop, daemon=True).start()
+    if JARVIS_FACEID_DISPONIBLE:
+        jarvis_faceid.iniciar_camara()
     root.mainloop()
 
 

@@ -1,0 +1,45 @@
+# ============================================================
+# requirements.txt -- Dependencias de Jarvis
+# ============================================================
+# Dependencias base del proyecto (pre-existentes)
+groq
+python-dotenv
+SpeechRecognition
+pyttsx3
+requests
+psutil
+pyautogui
+wikipedia
+dateparser
+pytz
+pyaudio
+chess
+stockfish
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
+google-api-python-client
+discord-rpc
+
+# ============================================================
+# FASE A -- Modulo de reconocimiento de hablante (jarvis_voiceid)
+# ============================================================
+# Embeddings de voz via ONNX Runtime (sin torch/transformers)
+speakeronnx>=0.0.1
+
+# Lectura de WAV y utilidades de audio
+scipy>=1.2.1
+
+# Pitch F0 para heuristica de genero e inferencia de trato
+librosa>=0.9.1
+
+# webrtcvad con wheel precompilado para Windows (evita Build Tools de VS)
+# Instalar ANTES de resemblyzer si se cambia de backend:
+# pip install webrtcvad-wheels
+
+# ============================================================
+# FASE A -- Modulo de reconocimiento facial (jarvis_faceid)
+# ============================================================
+# Deteccion de caras (YuNet) y embeddings de identidad (SFace).
+# NO instalar opencv-contrib-python (no hace falta para estos modelos).
+opencv-python>=4.8.0

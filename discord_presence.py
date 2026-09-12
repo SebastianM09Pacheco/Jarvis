@@ -1,4 +1,4 @@
-﻿"""
+"""
 discord_presence.py — Rich Presence animada de Discord para Jarvis.
 
 Muestra el nombre "JARVIS" armándose y desarmándose letra por letra
@@ -29,10 +29,12 @@ import logging
 logger = logging.getLogger(__name__)
 
 # ─── Secuencia de animación ──────────────────────────────────────────────────
-# Build (J → JARVIS) + teardown (JARVIS → J), sin repetir extremos al ciclar.
+# Build (J→ JARVIS) + teardown (JARVIS → J), sin repetir extremos al ciclar.
+# Nota: Discord RPC exige que 'details' tenga al menos 2 caracteres.
+# El paso "J" (1 char) se representa como "J." para cumplir el requisito.
 SECUENCIA_JARVIS = [
-    "J", "JA", "JAR", "JARV", "JARVI", "JARVIS",
-    "JARVI", "JARV", "JAR", "JA", "J",
+    "J.", "JA", "JAR", "JARV", "JARVI", "JARVIS",
+    "JARVI", "JARV", "JAR", "JA", "J.",
 ]
 
 # Intervalo entre pasos (segundos). NO reducir: límite duro de Discord RPC.
@@ -155,6 +157,9 @@ class RichPresenceManager:
 
             # ── Fase 2: actualizar presence ──────────────────────────────────
             texto = next(secuencia)
+            # Guarda defensiva: Discord RPC exige details >= 2 caracteres.
+            if len(texto) < 2:
+                texto = texto.ljust(2, ".")
             try:
                 self.rpc.update(
                     details=texto,

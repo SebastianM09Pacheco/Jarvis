@@ -20,6 +20,10 @@ agent_screen.png
 jarvis_temp_voice.*
 jarvis_yt_temp/
 jarvis_conversiones_temp/
+# Perfiles de voz biometricos -- NUNCA subir al repo
+jarvis_voiceid_profiles.json
+# Perfiles faciales biometricos -- NUNCA subir al repo
+jarvis_faceid_profiles.json
 
 # ============================================
 # BINARIOS Y MODELOS GRANDES

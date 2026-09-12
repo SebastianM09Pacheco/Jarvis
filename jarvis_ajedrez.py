@@ -53,7 +53,12 @@ class JarvisChess:
         
         self.crear_ui()
         self.actualizar_tablero()
-        speak("Abriendo el tablero, señor. Que gane el mejor.")
+        try:
+            import jarvis_identidad
+            _trato_ajedrez = jarvis_identidad.obtener_trato_hablado()
+        except Exception:
+            _trato_ajedrez = "señor"
+        speak(f"Abriendo el tablero, {_trato_ajedrez}. Que gane el mejor.")
         self.disponible = True  # init completado exitosamente
 
     def aplicar_dificultad(self):
